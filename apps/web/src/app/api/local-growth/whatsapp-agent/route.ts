@@ -28,13 +28,6 @@ export async function POST(request: Request) {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
 
-    if (!body.companyId) {
-      return NextResponse.json(
-        { error: 'Seleziona un attività/azienda per configurare l Agente WhatsApp' },
-        { status: 400 }
-      );
-    }
-
     const agent = await upsertWhatsappAgent(
       {
         companyId: body.companyId,

@@ -429,6 +429,52 @@ async function runLocalGrowthTests() {
     const publicLead = db.select().from(leads).where(eq(leads.id, publicInteraction.linkedLeadId!)).get();
     assert(publicLead?.email === 'giulia.bianchi@example.it', 'Visitor email saved on CRM lead record');
 
+    // -------------------------------------------------------------------------
+    // Test 9: Auto-Resolution, Flattened GBP Posts & 1-Click Full Setup
+    // -------------------------------------------------------------------------
+    console.log('\n--- 9. Testing Company Creation, 1-Click Full Setup & FK Resilience ---');
+    const {
+      listLocalGrowthCompanies,
+      createLocalGrowthCompany,
+      setupFullLocalGrowthForCompany,
+    } = await import('../apps/web/src/lib/local-growth-service');
+
+    // Verify flattened GBP post fields from Test 4
+    assert(gbpList[0].title === 'Sconto 20% Prenotando su Google Maps', 'listGbpPosts returns flattened post.title');
+    assert(gbpList[0].postType === 'offerta', 'listGbpPosts returns flattened post.postType');
+    assert(gbpList[0].companyName === 'Trattoria Da Luigi', 'listGbpPosts includes companyName');
+
+    // Create a new company and run 1-click full setup with a stale/nonexistent userId in session
+    const staleSession = {
+      userId: 'usr_stale_cookie_not_in_db',
+      name: 'Operatore Stale',
+      email: 'stale@agency.it',
+      role: 'operator',
+    };
+
+    const newComp = await createLocalGrowthCompany(
+      {
+        name: 'Pasticceria De Vivo Pompei',
+        sector: 'horeca_ristoranti',
+        city: 'Pompei',
+        phone: '+39 081 8631163',
+      },
+      staleSession
+    );
+    assert(!!newComp.id && newComp.name === 'Pasticceria De Vivo Pompei', 'createLocalGrowthCompany creates new company');
+
+    const allCompanies = listLocalGrowthCompanies();
+    assert(allCompanies.length >= 2, `listLocalGrowthCompanies returns all ${allCompanies.length} companies regardless of operator project assignments`);
+
+    const fullSetupRes = await setupFullLocalGrowthForCompany(newComp.id, staleSession);
+    assert(fullSetupRes.companyId === newComp.id, 'setupFullLocalGrowthForCompany completes without FK error even with stale session userId');
+    assert(fullSetupRes.pedPostsCount >= 12, `1-Click Setup generated ${fullSetupRes.pedPostsCount} social posts`);
+    assert(fullSetupRes.reviewsCount >= 4, `1-Click Setup generated ${fullSetupRes.reviewsCount} Google reviews`);
+    assert(!!fullSetupRes.gbpPostId, `1-Click Setup generated Google Maps offer post (${fullSetupRes.gbpPostId})`);
+    assert(fullSetupRes.conversationsCount >= 3, `1-Click Setup generated ${fullSetupRes.conversationsCount} WhatsApp conversations`);
+    assert(fullSetupRes.articlesCount >= 4, `1-Click Setup generated ${fullSetupRes.articlesCount} SEO blog articles`);
+    assert(fullSetupRes.websiteUrl.startsWith('/vetrina/'), `1-Click Setup published live showcase at ${fullSetupRes.websiteUrl}`);
+
     console.log('\n========================================================================');
     console.log(`=== ALL LOCAL GROWTH TESTS PASSED: ${passedTests}/${totalTests} SUCCESSFUL ===`);
     console.log('========================================================================\n');

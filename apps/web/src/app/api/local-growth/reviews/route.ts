@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
 
-    if (body.action === 'seed_samples' && body.companyId) {
+    if (body.action === 'seed_samples') {
       const seeded = await seedSampleGbpReviews(body.companyId, user);
       return NextResponse.json({
         success: true,

@@ -38,13 +38,6 @@ export async function POST(request: Request) {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
 
-    if (!body.companyId) {
-      return NextResponse.json(
-        { error: 'Seleziona un attività per generare o pubblicare articoli SEO' },
-        { status: 400 }
-      );
-    }
-
     if (body.action === 'generate_batch') {
       const articles = await generateLocalSeoArticlesBatch(
         {

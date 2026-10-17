@@ -89,6 +89,167 @@ export interface UpdateSocialPostInput {
 }
 
 // ============================================================================
+// Safe Foreign Key & Target Company Resolution Helpers
+// ============================================================================
+
+export function resolveValidUserId(preferredUserId?: string | null): string | null {
+  try {
+    if (preferredUserId) {
+      const found = db.select({ id: users.id }).from(users).where(eq(users.id, preferredUserId)).get();
+      if (found) return found.id;
+    }
+    const firstUser = db.select({ id: users.id }).from(users).limit(1).get();
+    return firstUser?.id || null;
+  } catch {
+    return null;
+  }
+}
+
+export function ensureValidOrganizerUserId(preferredUserId?: string | null): string {
+  const existing = resolveValidUserId(preferredUserId);
+  if (existing) return existing;
+
+  const fallbackId = 'usr_admin_default';
+  const now = new Date().toISOString();
+  try {
+    db.insert(users)
+      .values({
+        id: fallbackId,
+        email: 'admin@ai-agency.it',
+        name: 'Admin CRM',
+        passwordHash: 'system_fallback',
+        role: 'admin',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+  } catch {
+    // ignore if already exists
+  }
+  return fallbackId;
+}
+
+export function resolveOrEnsureTargetCompanyId(
+  preferredCompanyId?: string | null,
+  fallbackInfo?: { name?: string; city?: string; sector?: string }
+): string {
+  if (preferredCompanyId && preferredCompanyId.trim()) {
+    const found = db
+      .select({ id: companies.id })
+      .from(companies)
+      .where(eq(companies.id, preferredCompanyId.trim()))
+      .get();
+    if (found) return found.id;
+  }
+
+  const firstComp = db
+    .select({ id: companies.id })
+    .from(companies)
+    .orderBy(desc(companies.createdAt))
+    .limit(1)
+    .get();
+  if (firstComp) return firstComp.id;
+
+  // If companies table is empty, promote from first lead or create a default local business
+  const firstLead = db.select().from(leads).orderBy(desc(leads.createdAt)).limit(1).get();
+  const now = new Date().toISOString();
+  const newCompanyId = `comp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+  const validSectors = [
+    'studi_legali',
+    'commercialisti',
+    'horeca_ristoranti',
+    'horeca_hotel',
+    'ecommerce',
+    'local_services',
+  ];
+  const rawSector = fallbackInfo?.sector || firstLead?.sector || 'horeca_ristoranti';
+  const safeSector = (validSectors.includes(rawSector) ? rawSector : 'horeca_ristoranti') as any;
+
+  db.insert(companies)
+    .values({
+      id: newCompanyId,
+      name: fallbackInfo?.name || firstLead?.companyName || 'Attività Locale Principale',
+      sector: safeSector,
+      city: fallbackInfo?.city || firstLead?.city || 'Milano',
+      address: firstLead?.address || 'Via Roma 10',
+      phone: firstLead?.phone || '+39 02 5550199',
+      email: firstLead?.email || 'info@attivitalocale.it',
+      website: firstLead?.website || null,
+      marketingConsentStatus: 'granted',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  return newCompanyId;
+}
+
+export function listLocalGrowthCompanies() {
+  let all = db.select().from(companies).orderBy(desc(companies.createdAt)).all();
+  if (all.length === 0) {
+    resolveOrEnsureTargetCompanyId();
+    all = db.select().from(companies).orderBy(desc(companies.createdAt)).all();
+  }
+  return all;
+}
+
+export async function createLocalGrowthCompany(
+  input: {
+    name: string;
+    city?: string;
+    sector?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
+    website?: string;
+  },
+  user: UserSessionPayload
+) {
+  const validSectors = [
+    'studi_legali',
+    'commercialisti',
+    'horeca_ristoranti',
+    'horeca_hotel',
+    'ecommerce',
+    'local_services',
+  ];
+  const safeSector = (
+    input.sector && validSectors.includes(input.sector) ? input.sector : 'horeca_ristoranti'
+  ) as any;
+
+  const id = `comp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const now = new Date().toISOString();
+
+  const newComp = {
+    id,
+    name: input.name.trim(),
+    sector: safeSector,
+    city: (input.city || 'Milano').trim(),
+    address: input.address?.trim() || null,
+    phone: input.phone?.trim() || '+39 348 9001122',
+    email: input.email?.trim() || null,
+    website: input.website?.trim() || null,
+    marketingConsentStatus: 'granted' as const,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  db.insert(companies).values(newComp).run();
+
+  await logActivity({
+    entityType: 'companies',
+    entityId: id,
+    action: 'local_growth_company_created',
+    performedBy: resolveValidUserId(user?.userId) || 'system',
+    details: { name: newComp.name, city: newComp.city, sector: newComp.sector },
+  });
+
+  return newComp;
+}
+
+// ============================================================================
 // Activity Logger Helper
 // ============================================================================
 
@@ -132,15 +293,19 @@ export async function generateSocialPedPlan(
     ? input.channels
     : (['instagram', 'facebook', 'google_business'] as SocialChannel[]);
 
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId, {
+    name: input.companyName,
+    sector: input.sector,
+  });
+  const validUserId = resolveValidUserId(user?.userId);
+
   let targetCompanyName = input.companyName || 'La Nostra Attività';
   let targetSector = input.sector || 'local_services';
 
-  if (input.companyId) {
-    const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
-    if (comp) {
-      targetCompanyName = comp.name;
-      if (comp.sector) targetSector = comp.sector;
-    }
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
+  if (comp) {
+    targetCompanyName = comp.name;
+    if (!input.sector && comp.sector) targetSector = comp.sector;
   }
 
   // Determine target month and year
@@ -204,7 +369,7 @@ export async function generateSocialPedPlan(
 
     const newPost: LocalSocialPost = {
       id: postId,
-      companyId: input.companyId || null,
+      companyId: resolvedCompanyId,
       projectId: null,
       channel,
       postType: pillarInfo.type,
@@ -218,7 +383,7 @@ export async function generateSocialPedPlan(
       hashtagsJson: JSON.stringify(hashtags),
       visualPrompt: template.visualPrompt,
       mediaUrlsJson: JSON.stringify([]),
-      createdById: user.userId,
+      createdById: validUserId,
       approvedById: null,
       approvedAt: null,
       publishedAt: null,
@@ -233,9 +398,9 @@ export async function generateSocialPedPlan(
 
   await logActivity({
     entityType: 'local_social_posts',
-    entityId: input.companyId || 'global',
+    entityId: resolvedCompanyId,
     action: 'ped_plan_generated',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: {
       numPosts,
       month: `${year}-${String(month).padStart(2, '0')}`,
@@ -298,10 +463,12 @@ export async function createSocialPost(
 ): Promise<LocalSocialPost> {
   const postId = `post_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId);
+  const validUserId = resolveValidUserId(user?.userId);
 
   const newPost: LocalSocialPost = {
     id: postId,
-    companyId: input.companyId || null,
+    companyId: resolvedCompanyId,
     projectId: input.projectId || null,
     channel: input.channel || 'instagram',
     postType: input.postType || 'post',
@@ -315,8 +482,8 @@ export async function createSocialPost(
     hashtagsJson: JSON.stringify(input.hashtags || []),
     visualPrompt: input.visualPrompt || null,
     mediaUrlsJson: JSON.stringify(input.mediaUrls || []),
-    createdById: user.userId,
-    approvedById: input.publishStatus === 'approvato' ? user.userId : null,
+    createdById: validUserId,
+    approvedById: input.publishStatus === 'approvato' ? validUserId : null,
     approvedAt: input.publishStatus === 'approvato' ? now : null,
     publishedAt: null,
     notes: input.notes || null,
@@ -330,7 +497,7 @@ export async function createSocialPost(
     entityType: 'local_social_posts',
     entityId: postId,
     action: 'social_post_created',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: { title: input.title, channel: newPost.channel },
   });
 
@@ -346,6 +513,7 @@ export async function updateSocialPost(
   if (!existing) return null;
 
   const now = new Date().toISOString();
+  const validUserId = resolveValidUserId(user?.userId);
   const updateData: Partial<LocalSocialPost> = {
     updatedAt: now,
   };
@@ -355,7 +523,7 @@ export async function updateSocialPost(
   if (input.publishStatus !== undefined) {
     updateData.publishStatus = input.publishStatus;
     if (input.publishStatus === 'approvato' && !existing.approvedAt) {
-      updateData.approvedById = user.userId;
+      updateData.approvedById = validUserId;
       updateData.approvedAt = now;
     }
   }
@@ -376,7 +544,7 @@ export async function updateSocialPost(
     entityType: 'local_social_posts',
     entityId: id,
     action: 'social_post_updated',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: updateData,
     before: existing,
   });
@@ -394,7 +562,7 @@ export async function deleteSocialPost(id: string, user: UserSessionPayload): Pr
     entityType: 'local_social_posts',
     entityId: id,
     action: 'social_post_deleted',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { title: existing.title },
     before: existing,
   });
@@ -405,11 +573,12 @@ export async function deleteSocialPost(id: string, user: UserSessionPayload): Pr
 export async function bulkApprovePosts(ids: string[], user: UserSessionPayload): Promise<number> {
   if (!ids || ids.length === 0) return 0;
   const now = new Date().toISOString();
+  const validUserId = resolveValidUserId(user?.userId);
 
   db.update(localSocialPosts)
     .set({
       publishStatus: 'approvato',
-      approvedById: user.userId,
+      approvedById: validUserId,
       approvedAt: now,
       updatedAt: now,
     })
@@ -420,7 +589,7 @@ export async function bulkApprovePosts(ids: string[], user: UserSessionPayload):
     entityType: 'local_social_posts',
     entityId: 'bulk',
     action: 'social_posts_bulk_approved',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: { count: ids.length, ids },
   });
 
@@ -509,7 +678,7 @@ export async function generateReviewAiReply(
     entityType: 'local_gbp_reviews',
     entityId: reviewId,
     action: 'gbp_review_ai_reply_generated',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { sentiment, rating },
   });
 
@@ -526,11 +695,12 @@ export async function saveReviewReply(
   if (!rev) return null;
 
   const now = new Date().toISOString();
+  const validUserId = resolveValidUserId(user?.userId);
   const updateData: Partial<LocalGbpReview> = {
     replyText,
     replyStatus: publishNow ? 'risposta_pubblicata' : 'bozza_ai',
     repliedAt: publishNow ? now : rev.repliedAt,
-    repliedById: user.userId,
+    repliedById: validUserId,
     updatedAt: now,
   };
 
@@ -540,15 +710,16 @@ export async function saveReviewReply(
     entityType: 'local_gbp_reviews',
     entityId: reviewId,
     action: publishNow ? 'gbp_review_reply_published' : 'gbp_review_reply_drafted',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: { publishNow, replyLength: replyText.length },
   });
 
   return { ...rev, ...updateData };
 }
 
-export async function seedSampleGbpReviews(companyId: string, user: UserSessionPayload): Promise<LocalGbpReview[]> {
-  const comp = db.select().from(companies).where(eq(companies.id, companyId)).get();
+export async function seedSampleGbpReviews(companyId: string | undefined, user: UserSessionPayload): Promise<LocalGbpReview[]> {
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(companyId);
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const companyName = comp ? comp.name : 'Attività Locale';
 
   const samples = [
@@ -590,7 +761,7 @@ export async function seedSampleGbpReviews(companyId: string, user: UserSessionP
     const id = `rev_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const newRev: LocalGbpReview = {
       id,
-      companyId,
+      companyId: resolvedCompanyId,
       reviewerName: s.reviewerName,
       reviewerPhotoUrl: null,
       rating: s.rating,
@@ -611,9 +782,9 @@ export async function seedSampleGbpReviews(companyId: string, user: UserSessionP
 
   await logActivity({
     entityType: 'local_gbp_reviews',
-    entityId: companyId,
+    entityId: resolvedCompanyId,
     action: 'gbp_sample_reviews_seeded',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { count: created.length },
   });
 
@@ -630,7 +801,7 @@ export async function listGbpPosts(companyId?: string) {
 
   const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-  return db
+  const raw = db
     .select({
       post: localGbpPosts,
       companyName: companies.name,
@@ -641,11 +812,16 @@ export async function listGbpPosts(companyId?: string) {
     .orderBy(desc(localGbpPosts.createdAt))
     .limit(50)
     .all();
+
+  return raw.map((r) => ({
+    ...r.post,
+    companyName: r.companyName,
+  }));
 }
 
 export async function createGbpPost(
   input: {
-    companyId: string;
+    companyId?: string;
     postType: 'standard' | 'offerta' | 'evento';
     title: string;
     summary: string;
@@ -660,10 +836,11 @@ export async function createGbpPost(
 ): Promise<LocalGbpPost> {
   const id = `gbp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId);
 
   const newPost: LocalGbpPost = {
     id,
-    companyId: input.companyId,
+    companyId: resolvedCompanyId,
     postType: input.postType,
     title: input.title,
     summary: input.summary,
@@ -685,7 +862,7 @@ export async function createGbpPost(
     entityType: 'local_gbp_posts',
     entityId: id,
     action: 'gbp_post_created',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { title: input.title, postType: input.postType },
   });
 
@@ -702,7 +879,7 @@ export async function deleteGbpPost(id: string, user: UserSessionPayload): Promi
     entityType: 'local_gbp_posts',
     entityId: id,
     action: 'gbp_post_deleted',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { title: existing.title },
   });
 
@@ -725,7 +902,7 @@ export interface WhatsappMessageItem {
 }
 
 export interface UpsertWhatsappAgentInput {
-  companyId: string;
+  companyId?: string;
   agentName?: string;
   whatsappPhone?: string;
   status?: 'attivo' | 'pausa' | 'configurazione';
@@ -849,7 +1026,8 @@ export async function upsertWhatsappAgent(
   input: UpsertWhatsappAgentInput,
   user: UserSessionPayload
 ) {
-  const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId);
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const companyName = comp ? comp.name : 'Attività Locale';
   const sector = comp?.sector || 'local_services';
   const city = comp?.city || 'Milano';
@@ -859,10 +1037,11 @@ export async function upsertWhatsappAgent(
   const existing = db
     .select()
     .from(localWhatsappAgents)
-    .where(eq(localWhatsappAgents.companyId, input.companyId))
+    .where(eq(localWhatsappAgents.companyId, resolvedCompanyId))
     .get();
 
   const now = new Date().toISOString();
+  const validUserId = resolveValidUserId(user?.userId) || 'system';
 
   if (!existing) {
     const id = `wa_agt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -870,7 +1049,7 @@ export async function upsertWhatsappAgent(
 
     const newAgent: LocalWhatsappAgent = {
       id,
-      companyId: input.companyId,
+      companyId: resolvedCompanyId,
       agentName: input.agentName || preset.agentName,
       whatsappPhone: input.whatsappPhone || comp?.phone || '+39 348 9001122',
       status: input.status || 'attivo',
@@ -904,8 +1083,8 @@ export async function upsertWhatsappAgent(
       entityType: 'local_whatsapp_agents',
       entityId: id,
       action: 'whatsapp_agent_created',
-      performedBy: user.userId,
-      details: { companyId: input.companyId, agentName: newAgent.agentName },
+      performedBy: validUserId,
+      details: { companyId: resolvedCompanyId, agentName: newAgent.agentName },
     });
 
     return {
@@ -953,8 +1132,8 @@ export async function upsertWhatsappAgent(
       entityType: 'local_whatsapp_agents',
       entityId: existing.id,
       action: 'whatsapp_agent_updated',
-      performedBy: user.userId,
-      details: { companyId: input.companyId, autoGenerateKnowledgeBase: !!input.autoGenerateKnowledgeBase },
+      performedBy: validUserId,
+      details: { companyId: resolvedCompanyId, autoGenerateKnowledgeBase: !!input.autoGenerateKnowledgeBase },
     });
 
     return {
@@ -1002,7 +1181,7 @@ export async function listWhatsappConversations(params: {
 
 export async function simulateIncomingWhatsappMessage(
   input: {
-    companyId: string;
+    companyId?: string;
     customerName: string;
     customerPhone: string;
     messageText: string;
@@ -1010,16 +1189,19 @@ export async function simulateIncomingWhatsappMessage(
   },
   user: UserSessionPayload
 ) {
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId);
+  const validOrganizerId = ensureValidOrganizerUserId(user?.userId);
+
   // Ensure agent exists for company
-  let agent = await getWhatsappAgent(input.companyId);
+  let agent = await getWhatsappAgent(resolvedCompanyId);
   if (!agent) {
     agent = await upsertWhatsappAgent(
-      { companyId: input.companyId, autoGenerateKnowledgeBase: true },
+      { companyId: resolvedCompanyId, autoGenerateKnowledgeBase: true },
       user
     );
   }
 
-  const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const companyName = comp ? comp.name : 'La Nostra Attività';
   const sector = (comp?.sector as any) || 'local_services';
   const city = comp?.city || 'Milano';
@@ -1121,7 +1303,7 @@ export async function simulateIncomingWhatsappMessage(
       .values({
         id: newApptId,
         leadId: linkedLeadId,
-        companyId: input.companyId,
+        companyId: resolvedCompanyId,
         title: `Prenotazione WhatsApp: ${input.customerName} (${companyName})`,
         description: `Prenotazione generata automaticamente dall'Agente WhatsApp AI 24/7.\nRichiesta cliente: "${input.messageText}"\nTelefono: ${input.customerPhone}`,
         appointmentType: 'in_person_meeting',
@@ -1130,7 +1312,7 @@ export async function simulateIncomingWhatsappMessage(
         scheduledEndTime: endTomorrow.toISOString(),
         locationType: 'client_office',
         meetingAddress: agent.addressInfo || city,
-        organizerUserId: user.userId,
+        organizerUserId: validOrganizerId,
         attendeesJson: JSON.stringify([{ name: input.customerName, phone: input.customerPhone }]),
         outcomeNotes: `Confermato in automatico da ${agent.agentName}`,
         createdAt: userMsgTime,
@@ -1191,7 +1373,7 @@ export async function simulateIncomingWhatsappMessage(
   const newConv: LocalWhatsappConversation = {
     id: convId,
     agentId: agent.id,
-    companyId: input.companyId,
+    companyId: resolvedCompanyId,
     customerPhone: input.customerPhone,
     customerName: input.customerName,
     intentDetected: intent,
@@ -1210,7 +1392,7 @@ export async function simulateIncomingWhatsappMessage(
     entityType: 'local_whatsapp_conversations',
     entityId: convId,
     action: 'whatsapp_ai_conversation_handled',
-    performedBy: user.userId,
+    performedBy: validOrganizerId,
     details: {
       customerName: input.customerName,
       intent,
@@ -1265,7 +1447,7 @@ export async function replyWhatsappConversationAsOperator(
     entityType: 'local_whatsapp_conversations',
     entityId: conversationId,
     action: 'whatsapp_operator_reply_sent',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { status: finalStatus },
   });
 
@@ -1277,7 +1459,8 @@ export async function replyWhatsappConversationAsOperator(
   };
 }
 
-export async function seedSampleWhatsappConversations(companyId: string, user: UserSessionPayload) {
+export async function seedSampleWhatsappConversations(companyId: string | undefined, user: UserSessionPayload) {
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(companyId);
   const samples = [
     {
       customerName: 'Alessandro Conti',
@@ -1300,7 +1483,7 @@ export async function seedSampleWhatsappConversations(companyId: string, user: U
   for (const s of samples) {
     const conv = await simulateIncomingWhatsappMessage(
       {
-        companyId,
+        companyId: resolvedCompanyId,
         customerName: s.customerName,
         customerPhone: s.customerPhone,
         messageText: s.messageText,
@@ -1324,7 +1507,7 @@ export interface ServiceShowcaseItem {
 }
 
 export interface UpsertLocalWebsiteInput {
-  companyId: string;
+  companyId?: string;
   domainUrl?: string;
   heroTitle?: string;
   heroSubtitle?: string;
@@ -1539,7 +1722,10 @@ export async function generateOrUpdateLocalWebsite(
   input: UpsertLocalWebsiteInput,
   user: UserSessionPayload
 ) {
-  const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId, {
+    city: input.targetCity,
+  });
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const companyName = comp ? comp.name : 'Attività Locale';
   const sector = comp?.sector || 'local_services';
   const city = input.targetCity || comp?.city || 'Milano';
@@ -1550,16 +1736,17 @@ export async function generateOrUpdateLocalWebsite(
   const existing = db
     .select()
     .from(localSeoWebsites)
-    .where(eq(localSeoWebsites.companyId, input.companyId))
+    .where(eq(localSeoWebsites.companyId, resolvedCompanyId))
     .get();
 
   const now = new Date().toISOString();
+  const validUserId = resolveValidUserId(user?.userId) || 'system';
 
   if (!existing) {
     const id = `seo_web_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
     const newWeb: LocalSeoWebsite = {
       id,
-      companyId: input.companyId,
+      companyId: resolvedCompanyId,
       domainUrl: input.domainUrl || preset.domainUrl,
       heroTitle: input.autoOptimizeAi ? preset.heroTitle : (input.heroTitle || preset.heroTitle),
       heroSubtitle: input.autoOptimizeAi ? preset.heroSubtitle : (input.heroSubtitle || preset.heroSubtitle),
@@ -1584,8 +1771,8 @@ export async function generateOrUpdateLocalWebsite(
       entityType: 'local_seo_websites',
       entityId: id,
       action: 'local_seo_website_created',
-      performedBy: user.userId,
-      details: { companyId: input.companyId, domainUrl: newWeb.domainUrl, targetCity: city, publicSlug },
+      performedBy: validUserId,
+      details: { companyId: resolvedCompanyId, domainUrl: newWeb.domainUrl, targetCity: city, publicSlug },
     });
 
     return {
@@ -1635,8 +1822,8 @@ export async function generateOrUpdateLocalWebsite(
       entityType: 'local_seo_websites',
       entityId: existing.id,
       action: 'local_seo_website_updated',
-      performedBy: user.userId,
-      details: { companyId: input.companyId, autoOptimizeAi: !!input.autoOptimizeAi, publicSlug: finalSlug },
+      performedBy: validUserId,
+      details: { companyId: resolvedCompanyId, autoOptimizeAi: !!input.autoOptimizeAi, publicSlug: finalSlug },
     });
 
     return {
@@ -1653,24 +1840,29 @@ export async function generateOrUpdateLocalWebsite(
 
 export async function generateLocalSeoArticlesBatch(
   input: {
-    companyId: string;
+    companyId?: string;
     targetCity?: string;
     sector?: string;
     count?: number;
   },
   user: UserSessionPayload
 ): Promise<LocalSeoArticle[]> {
-  const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId, {
+    city: input.targetCity,
+    sector: input.sector,
+  });
+  const validUserId = resolveValidUserId(user?.userId);
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const companyName = comp ? comp.name : 'La Nostra Attività';
   const sector = input.sector || comp?.sector || 'local_services';
   const city = input.targetCity || comp?.city || 'Milano';
   const count = Math.min(Math.max(input.count || 4, 1), 8);
 
   // Ensure website record exists
-  let website = await getLocalWebsite(input.companyId);
+  let website = await getLocalWebsite(resolvedCompanyId);
   if (!website) {
     website = await generateOrUpdateLocalWebsite(
-      { companyId: input.companyId, targetCity: city, autoOptimizeAi: true },
+      { companyId: resolvedCompanyId, targetCity: city, autoOptimizeAi: true },
       user
     );
   }
@@ -1686,7 +1878,7 @@ export async function generateLocalSeoArticlesBatch(
 
     const article: LocalSeoArticle = {
       id,
-      companyId: input.companyId,
+      companyId: resolvedCompanyId,
       websiteId: website.id,
       title: tpl.title,
       slug,
@@ -1700,7 +1892,7 @@ export async function generateLocalSeoArticlesBatch(
       seoScore: tpl.seoScore,
       publishStatus: 'pubblicato',
       publishedAt: now,
-      createdById: user.userId,
+      createdById: validUserId,
       createdAt: now,
       updatedAt: now,
     };
@@ -1711,9 +1903,9 @@ export async function generateLocalSeoArticlesBatch(
 
   await logActivity({
     entityType: 'local_seo_articles',
-    entityId: input.companyId,
+    entityId: resolvedCompanyId,
     action: 'local_seo_articles_batch_generated',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: { count: created.length, city, companyName },
   });
 
@@ -1750,7 +1942,7 @@ export async function listLocalSeoArticles(params: {
 
 export async function createLocalSeoArticle(
   input: {
-    companyId: string;
+    companyId?: string;
     title: string;
     targetKeyword: string;
     targetCity?: string;
@@ -1762,7 +1954,9 @@ export async function createLocalSeoArticle(
   },
   user: UserSessionPayload
 ): Promise<LocalSeoArticle> {
-  const comp = db.select().from(companies).where(eq(companies.id, input.companyId)).get();
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(input.companyId);
+  const validUserId = resolveValidUserId(user?.userId);
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
   const city = input.targetCity || comp?.city || 'Milano';
   const now = new Date().toISOString();
   const id = `seo_art_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
@@ -1773,7 +1967,7 @@ export async function createLocalSeoArticle(
 
   const article: LocalSeoArticle = {
     id,
-    companyId: input.companyId,
+    companyId: resolvedCompanyId,
     websiteId: null,
     title: input.title,
     slug,
@@ -1787,7 +1981,7 @@ export async function createLocalSeoArticle(
     seoScore: 94,
     publishStatus: input.publishStatus || 'pubblicato',
     publishedAt: now,
-    createdById: user.userId,
+    createdById: validUserId,
     createdAt: now,
     updatedAt: now,
   };
@@ -1798,7 +1992,7 @@ export async function createLocalSeoArticle(
     entityType: 'local_seo_articles',
     entityId: id,
     action: 'local_seo_article_created',
-    performedBy: user.userId,
+    performedBy: validUserId || 'system',
     details: { title: input.title, targetKeyword: input.targetKeyword },
   });
 
@@ -1815,11 +2009,89 @@ export async function deleteLocalSeoArticle(id: string, user: UserSessionPayload
     entityType: 'local_seo_articles',
     entityId: id,
     action: 'local_seo_article_deleted',
-    performedBy: user.userId,
+    performedBy: resolveValidUserId(user?.userId) || 'system',
     details: { title: existing.title },
   });
 
   return true;
+}
+
+export async function setupFullLocalGrowthForCompany(
+  companyId: string | undefined,
+  user: UserSessionPayload,
+  targetCity?: string
+) {
+  const resolvedCompanyId = resolveOrEnsureTargetCompanyId(companyId, { city: targetCity });
+  const comp = db.select().from(companies).where(eq(companies.id, resolvedCompanyId)).get();
+  const city = targetCity || comp?.city || 'Pompei';
+
+  // 1. Fase 1: 12 Social PED posts
+  const pedPosts = await generateSocialPedPlan(
+    {
+      companyId: resolvedCompanyId,
+      companyName: comp?.name,
+      sector: comp?.sector || 'horeca_ristoranti',
+      numPosts: 12,
+      channels: ['instagram', 'facebook', 'google_business'],
+    },
+    user
+  );
+
+  // 2. Fase 2: Google Reviews + 1 Google Maps Offer Post
+  const reviews = await seedSampleGbpReviews(resolvedCompanyId, user);
+  const gbpPost = await createGbpPost(
+    {
+      companyId: resolvedCompanyId,
+      postType: 'offerta',
+      title: `Offerta di Benvenuto da ${comp?.name || 'Noi'} a ${city}`,
+      summary: `Prenota direttamente online o su WhatsApp e scopri la nostra proposta esclusiva riservata ai clienti di ${city}.`,
+      ctaType: 'PRENOTA',
+      couponCode: 'LOCALVIP',
+    },
+    user
+  );
+
+  // 3. Fase 3: WhatsApp AI 24/7 Agent + 3 Real Customer Conversations
+  const waAgent = await upsertWhatsappAgent(
+    {
+      companyId: resolvedCompanyId,
+      autoGenerateKnowledgeBase: true,
+    },
+    user
+  );
+  const waConversations = await seedSampleWhatsappConversations(resolvedCompanyId, user);
+
+  // 4. Fase 4 & 5: Public Showcase Website (/vetrina/[slug]) + 4 SEO Blog Articles
+  const website = await generateOrUpdateLocalWebsite(
+    {
+      companyId: resolvedCompanyId,
+      targetCity: city,
+      autoOptimizeAi: true,
+    },
+    user
+  );
+  const articles = await generateLocalSeoArticlesBatch(
+    {
+      companyId: resolvedCompanyId,
+      targetCity: city,
+      sector: comp?.sector || 'horeca_ristoranti',
+      count: 4,
+    },
+    user
+  );
+
+  return {
+    companyId: resolvedCompanyId,
+    companyName: comp?.name || 'Attività Locale',
+    city,
+    pedPostsCount: pedPosts.length,
+    reviewsCount: reviews.length,
+    gbpPostId: gbpPost.id,
+    whatsappAgentId: waAgent.id,
+    conversationsCount: waConversations.length,
+    websiteUrl: website.publicUrl,
+    articlesCount: articles.length,
+  };
 }
 
 function getLocalSeoArticleTemplates(sector: string, companyName: string, city: string) {

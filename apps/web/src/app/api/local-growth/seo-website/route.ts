@@ -28,13 +28,6 @@ export async function POST(request: Request) {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
 
-    if (!body.companyId) {
-      return NextResponse.json(
-        { error: 'Seleziona un attività per generare o aggiornare il Sito Vetrina Locale' },
-        { status: 400 }
-      );
-    }
-
     const website = await generateOrUpdateLocalWebsite(
       {
         companyId: body.companyId,

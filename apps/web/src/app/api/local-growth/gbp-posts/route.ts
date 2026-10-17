@@ -28,9 +28,9 @@ export async function POST(request: Request) {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
 
-    if (!body.companyId || !body.title || !body.summary) {
+    if (!body.title || !body.summary) {
       return NextResponse.json(
-        { error: 'Azienda, titolo e testo dell\'aggiornamento sono obbligatori' },
+        { error: 'Titolo e testo dell\'aggiornamento sono obbligatori' },
         { status: 400 }
       );
     }

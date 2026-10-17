@@ -253,8 +253,18 @@ export default function LocalGrowthPage() {
   const [isPedModalOpen, setIsPedModalOpen] = useState(false);
   const [isNewPostModalOpen, setIsNewPostModalOpen] = useState(false);
   const [isNewGbpPostModalOpen, setIsNewGbpPostModalOpen] = useState(false);
+  const [isNewCompanyModalOpen, setIsNewCompanyModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
+
+  const [newCompanyForm, setNewCompanyForm] = useState({
+    name: '',
+    city: 'Pompei',
+    sector: 'horeca_ristoranti',
+    phone: '+39 081 8501234',
+    address: '',
+    runFullSetup: true,
+  });
 
   // PED Generator Form State
   const [pedForm, setPedForm] = useState({
@@ -330,14 +340,18 @@ export default function LocalGrowthPage() {
       try {
         const res = await fetch('/api/companies');
         const data = await res.json();
-        if (data.companies && Array.isArray(data.companies)) {
-          setCompaniesList(data.companies);
-          if (data.companies.length > 0 && !selectedCompanyId) {
-            setSelectedCompanyId(data.companies[0].id);
-            if (data.companies[0].city) {
-              setSeoTargetCity(data.companies[0].city);
-            }
-          }
+        const list: Company[] = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.companies)
+          ? data.companies
+          : [];
+        if (list.length > 0) {
+          setCompaniesList(list);
+          setSelectedCompanyId((prev) => {
+            if (prev) return prev;
+            if (list[0].city) setSeoTargetCity(list[0].city);
+            return list[0].id;
+          });
         }
       } catch (err) {
         console.error('Failed to load companies', err);
@@ -369,6 +383,14 @@ export default function LocalGrowthPage() {
       const data = await res.json();
       if (data.success) {
         setStats(data.stats);
+        if (Array.isArray(data.companies) && data.companies.length > 0) {
+          setCompaniesList(data.companies);
+          setSelectedCompanyId((prev) => {
+            if (prev) return prev;
+            if (data.companies[0].city) setSeoTargetCity(data.companies[0].city);
+            return data.companies[0].id;
+          });
+        }
       }
     } catch (err) {
       console.error('Failed to load stats', err);
@@ -691,34 +713,31 @@ export default function LocalGrowthPage() {
 
   const handleSeedSampleReviews = async () => {
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'azienda dal menu a tendina in alto.");
-      return;
-    }
+    setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'seed_samples', companyId: cid }),
+        body: JSON.stringify({ action: 'seed_samples', companyId: cid || undefined }),
       });
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        await loadStats();
         loadGbpData();
-        loadStats();
+      } else {
+        alert(data.error || 'Errore nel caricamento recensioni');
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleCreateGbpPost = async (e: React.FormEvent) => {
     e.preventDefault();
     const cid = newGbpPostForm.companyId || getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona un'azienda per l'aggiornamento Google.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/gbp-posts', {
@@ -726,15 +745,15 @@ export default function LocalGrowthPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...newGbpPostForm,
-          companyId: cid,
+          companyId: cid || undefined,
         }),
       });
       const data = await res.json();
       if (data.success) {
         setIsNewGbpPostModalOpen(false);
         showToast('Aggiornamento Google Business Profile pubblicato!');
+        await loadStats();
         loadGbpData();
-        loadStats();
       } else {
         alert(data.error || 'Errore nella pubblicazione');
       }
@@ -748,25 +767,24 @@ export default function LocalGrowthPage() {
   // Actions: Fase 3 WhatsApp AI Agent
   const handleAutoGenerateWaAgent = async () => {
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'attività dal menu in alto.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/whatsapp-agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          companyId: cid,
+          companyId: cid || undefined,
           autoGenerateKnowledgeBase: true,
         }),
       });
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        if (data.agent?.companyId && !selectedCompanyId) {
+          setSelectedCompanyId(data.agent.companyId);
+        }
+        await loadStats();
         loadWhatsappData();
-        loadStats();
       } else {
         alert(data.error || 'Errore generazione Agente WhatsApp');
       }
@@ -780,25 +798,21 @@ export default function LocalGrowthPage() {
   const handleSaveWaAgent = async (e: React.FormEvent) => {
     e.preventDefault();
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'attività dal menu in alto.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/whatsapp-agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          companyId: cid,
+          companyId: cid || undefined,
           ...waForm,
         }),
       });
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        await loadStats();
         loadWhatsappData();
-        loadStats();
       } else {
         alert(data.error || 'Errore nel salvataggio');
       }
@@ -812,7 +826,7 @@ export default function LocalGrowthPage() {
   const handleSimulateIncomingMessage = async (customText?: string) => {
     const cid = getEffectiveCompanyId();
     const textToSend = customText ?? simMessageText;
-    if (!cid || !textToSend.trim()) return;
+    if (!textToSend.trim()) return;
 
     setIsSubmitting(true);
     try {
@@ -820,7 +834,7 @@ export default function LocalGrowthPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          companyId: cid,
+          companyId: cid || undefined,
           customerName: simCustomerName || 'Cliente WhatsApp',
           customerPhone: simCustomerPhone || '+39 347 1122334',
           messageText: textToSend.trim(),
@@ -830,9 +844,11 @@ export default function LocalGrowthPage() {
       if (data.success && data.conversation) {
         setSimMessageText('');
         showToast(data.message);
+        await loadStats();
         await loadWhatsappData();
         setSelectedConvId(data.conversation.id);
-        loadStats();
+      } else if (data.error) {
+        alert(data.error);
       }
     } catch (err) {
       console.error(err);
@@ -843,10 +859,6 @@ export default function LocalGrowthPage() {
 
   const handleSeedWaConversations = async () => {
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'attività dal menu in alto.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/whatsapp-conversations', {
@@ -854,14 +866,16 @@ export default function LocalGrowthPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'seed_samples',
-          companyId: cid,
+          companyId: cid || undefined,
         }),
       });
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        await loadStats();
         loadWhatsappData();
-        loadStats();
+      } else if (data.error) {
+        alert(data.error);
       }
     } catch (err) {
       console.error(err);
@@ -899,17 +913,13 @@ export default function LocalGrowthPage() {
   // Actions: Fase 4 Local SEO Website & Blog
   const handleGenerateSeoWebsite = async () => {
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'attività dal menu in alto.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/seo-website', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          companyId: cid,
+          companyId: cid || undefined,
           targetCity: seoTargetCity || 'Milano',
           autoOptimizeAi: true,
         }),
@@ -917,8 +927,13 @@ export default function LocalGrowthPage() {
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        if (data.website?.companyId && !selectedCompanyId) {
+          setSelectedCompanyId(data.website.companyId);
+        }
+        await loadStats();
         loadSeoData();
-        loadStats();
+      } else {
+        alert(data.error || 'Errore nella generazione del sito vetrina SEO');
       }
     } catch (err) {
       console.error(err);
@@ -929,10 +944,6 @@ export default function LocalGrowthPage() {
 
   const handleGenerateSeoArticlesBatch = async () => {
     const cid = getEffectiveCompanyId();
-    if (!cid) {
-      alert("Seleziona prima un'attività dal menu in alto.");
-      return;
-    }
     setIsSubmitting(true);
     try {
       const res = await fetch('/api/local-growth/seo-articles', {
@@ -940,7 +951,7 @@ export default function LocalGrowthPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'generate_batch',
-          companyId: cid,
+          companyId: cid || undefined,
           targetCity: seoTargetCity || 'Milano',
           count: 4,
         }),
@@ -948,8 +959,10 @@ export default function LocalGrowthPage() {
       const data = await res.json();
       if (data.success) {
         showToast(data.message);
+        await loadStats();
         loadSeoData();
-        loadStats();
+      } else {
+        alert(data.error || 'Errore nella generazione articoli SEO');
       }
     } catch (err) {
       console.error(err);
@@ -970,6 +983,84 @@ export default function LocalGrowthPage() {
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  // Actions: Create Company & 1-Click Full Setup (All 4 Phases)
+  const handleCreateCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCompanyForm.name.trim()) return;
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/local-growth/stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_company',
+          ...newCompanyForm,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.company) {
+        if (Array.isArray(data.companies)) {
+          setCompaniesList(data.companies);
+        } else {
+          setCompaniesList((prev) => [...prev, data.company]);
+        }
+        setSelectedCompanyId(data.company.id);
+        if (data.company.city) setSeoTargetCity(data.company.city);
+        setIsNewCompanyModalOpen(false);
+        showToast(data.message || `Attività "${data.company.name}" creata e configurata!`);
+        setNewCompanyForm({
+          name: '',
+          sector: 'horeca_ristoranti',
+          city: 'Pompei',
+          phone: '+39 081 8501234',
+          address: '',
+          runFullSetup: true,
+        });
+        await loadStats();
+        await Promise.all([loadSocialPosts(), loadGbpData(), loadWhatsappData(), loadSeoData()]);
+      } else {
+        alert(data.error || 'Errore nella creazione attività');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Errore di connessione');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleFullSetup = async () => {
+    const cid = getEffectiveCompanyId();
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/local-growth/stats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'full_setup',
+          companyId: cid || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        if (Array.isArray(data.companies)) {
+          setCompaniesList(data.companies);
+        }
+        if (data.result?.companyId) {
+          setSelectedCompanyId(data.result.companyId);
+        }
+        showToast(data.message || 'Setup Completo Fasi 1-4 completato con successo!');
+        await loadStats();
+        await Promise.all([loadSocialPosts(), loadGbpData(), loadWhatsappData(), loadSeoData()]);
+      } else {
+        alert(data.error || 'Errore durante il Setup Completo');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Errore di connessione');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -1094,7 +1185,7 @@ export default function LocalGrowthPage() {
               }}
               className="bg-transparent text-xs text-white focus:outline-none cursor-pointer pr-2"
             >
-              <option value="">Tutte le Attività / Clienti</option>
+              <option value="">Tutte le Attività / Clienti ({companiesList.length})</option>
               {companiesList.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name} {c.city ? `(${c.city})` : ''}
@@ -1102,6 +1193,25 @@ export default function LocalGrowthPage() {
               ))}
             </select>
           </div>
+
+          <button
+            onClick={() => setIsNewCompanyModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition-all"
+            title="Aggiungi una nuova attività locale e avvia i 4 pilastri"
+          >
+            <Plus className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Nuova Attività</span>
+          </button>
+
+          <button
+            onClick={handleFullSetup}
+            disabled={isSubmitting}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-semibold shadow-md shadow-emerald-600/25 transition-all disabled:opacity-50"
+            title="Genera in 1 clic Piano Social 30gg, Recensioni & Post Google Maps, Agente WhatsApp 24/7 e Sito Vetrina + Blog SEO"
+          >
+            <Zap className="h-4 w-4" />
+            <span>{isSubmitting ? 'Configurazione...' : 'Setup Completo 1-Clic'}</span>
+          </button>
 
           <button
             onClick={() => setIsPedModalOpen(true)}
@@ -2863,6 +2973,111 @@ export default function LocalGrowthPage() {
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all disabled:opacity-50"
                 >
                   {isSubmitting ? 'Pubblicazione...' : 'Pubblica su Google Maps'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Nuova Attività Locale */}
+      {isNewCompanyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="p-5 border-b border-slate-800 flex items-center justify-between bg-gradient-to-r from-emerald-950/50 to-slate-900">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400">
+                  <Building2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Nuova Attività Locale</h3>
+                  <p className="text-xs text-slate-400">Aggiungi un cliente o un&apos;attività e attiva i 4 pilastri</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsNewCompanyModalOpen(false)}
+                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCompany} className="p-5 space-y-4 text-xs">
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Nome dell&apos;Attività Locale *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Es. Ristorante Zì Caterina, Studio Dentistico Rossi..."
+                  value={newCompanyForm.name}
+                  onChange={(e) => setNewCompanyForm({ ...newCompanyForm, name: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-300 block mb-1">Settore / Categoria</label>
+                  <input
+                    type="text"
+                    placeholder="Es. Ristorazione, Salute, Retail..."
+                    value={newCompanyForm.sector}
+                    onChange={(e) => setNewCompanyForm({ ...newCompanyForm, sector: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-300 block mb-1">Città Target SEO</label>
+                  <input
+                    type="text"
+                    placeholder="Es. Pompei, Napoli, Milano..."
+                    value={newCompanyForm.city}
+                    onChange={(e) => setNewCompanyForm({ ...newCompanyForm, city: e.target.value })}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-slate-300 block mb-1">Telefono / WhatsApp Business</label>
+                <input
+                  type="text"
+                  placeholder="Es. +39 081 8501234"
+                  value={newCompanyForm.phone}
+                  onChange={(e) => setNewCompanyForm({ ...newCompanyForm, phone: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCompanyForm.runFullSetup}
+                  onChange={(e) => setNewCompanyForm({ ...newCompanyForm, runFullSetup: e.target.checked })}
+                  className="mt-0.5 rounded border-emerald-500 text-emerald-500 focus:ring-emerald-500"
+                />
+                <div>
+                  <div className="font-semibold text-emerald-300">⚡ Attiva Setup Completo Automatico (Fasi 1-4)</div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Genera subito Piano Social 30gg, Recensioni & Post Google Maps, Agente WhatsApp 24/7 e Sito Vetrina + Blog SEO.
+                  </div>
+                </div>
+              </label>
+
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsNewCompanyModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 text-xs font-medium"
+                >
+                  Annulla
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all disabled:opacity-50"
+                >
+                  {isSubmitting ? 'Creazione e Setup...' : 'Crea e Attiva Ora'}
                 </button>
               </div>
             </form>

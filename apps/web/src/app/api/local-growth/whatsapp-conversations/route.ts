@@ -41,12 +41,6 @@ export async function POST(request: Request) {
     const body = await request.json();
 
     if (body.action === 'seed_samples') {
-      if (!body.companyId) {
-        return NextResponse.json(
-          { error: 'Seleziona un attività per generare le conversazioni dimostrative' },
-          { status: 400 }
-        );
-      }
       const conversations = await seedSampleWhatsappConversations(body.companyId, user);
       return NextResponse.json({
         success: true,
@@ -76,9 +70,9 @@ export async function POST(request: Request) {
     }
 
     // Default: simulate_incoming
-    if (!body.companyId || !body.messageText) {
+    if (!body.messageText) {
       return NextResponse.json(
-        { error: 'Attività e testo del messaggio sono obbligatori' },
+        { error: 'Il testo del messaggio è obbligatorio' },
         { status: 400 }
       );
     }
