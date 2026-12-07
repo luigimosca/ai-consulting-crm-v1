@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { discoverCompanyOnlinePresence } from '@ai-crm/ai';
 
 export async function POST(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const { companyName, city, sector, address } = body;

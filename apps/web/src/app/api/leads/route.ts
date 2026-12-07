@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { db, leads, companies, demoRequests, websiteAnalysis, decisionMakers } from '@ai-crm/db';
 import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
@@ -6,6 +7,9 @@ import { calculateScore } from '@ai-crm/ai';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { searchParams } = new URL(request.url);
     const sector = searchParams.get('sector');
@@ -123,6 +127,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const {

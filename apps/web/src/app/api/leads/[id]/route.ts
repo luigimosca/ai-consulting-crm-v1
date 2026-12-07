@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { 
   db, 
   leads, 
@@ -20,6 +21,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { id } = await params;
     const lead = db.select().from(leads).where(eq(leads.id, id)).get();
@@ -71,6 +75,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { id } = await params;
     const body = await request.json();
@@ -109,6 +116,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { id } = await params;
 

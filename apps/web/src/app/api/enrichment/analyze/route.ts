@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { db, enrichmentData, leads, companies } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { analyzeDomain, calculateScore } from '@ai-crm/ai';
 
 export async function POST(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const { domain, leadId, sector } = body;

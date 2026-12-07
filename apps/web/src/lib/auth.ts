@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
+import { NextResponse } from 'next/server';
 import {
   db,
   users,
@@ -103,6 +104,23 @@ export async function requireAuth(allowedRoles?: ('admin' | 'operator')[]) {
   }
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     throw new Error('FORBIDDEN');
+  }
+  return user;
+}
+
+/**
+ * Guard for API route handlers: returns the authenticated user, or a ready-made
+ * 401/403 JSON response the handler must return as-is.
+ */
+export async function requireApiUser(
+  allowedRoles?: GlobalRole[]
+): Promise<UserSessionPayload | NextResponse> {
+  const user = await getCurrentUser();
+  if (!user || user.status === 'inactive') {
+    return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+  }
+  if (allowedRoles && !allowedRoles.includes(user.role)) {
+    return NextResponse.json({ error: 'Permessi insufficienti' }, { status: 403 });
   }
   return user;
 }

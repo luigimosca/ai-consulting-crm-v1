@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { db, leads, enrichmentRuns, websiteAnalysis, publicContacts, financialIndicators, reviewsSignals, growthSignals, enrichmentSources } from '@ai-crm/db';
 import { eq, desc } from 'drizzle-orm';
 
@@ -8,6 +9,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ leadId: string }> }
 ) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const { leadId } = await params;
 

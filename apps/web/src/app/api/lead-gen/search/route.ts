@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { getLeadScraperProvider } from '@ai-crm/ai';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const { sectorId, subcategories, city, radiusKm = 10, niche, keyword, query } = body;

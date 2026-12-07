@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { requireApiUser } from '@/lib/auth';
 import { db, leads } from '@ai-crm/db';
 import { eq, inArray } from 'drizzle-orm';
 import { EnrichmentOrchestrator } from '@ai-crm/ai';
@@ -7,6 +8,9 @@ import { saveEnrichmentDossierToDb } from '@/lib/enrichment-db';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
+  const auth = await requireApiUser();
+  if (auth instanceof NextResponse) return auth;
+
   try {
     const body = await request.json();
     const { leadIds, unEnrichedOnly = false, limit = 10 } = body;
