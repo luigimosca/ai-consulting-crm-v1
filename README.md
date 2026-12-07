@@ -164,7 +164,7 @@ npm run build
 
 ---
 
-## 🔑 Credenziali Demo Preconfigurate
+## 🔑 Accesso
 
-- **Admin**: `admin@ai-agency.it` / `admin123`
-- **Operatore**: `operator@ai-agency.it` / `operator123`
+- **Sviluppo locale**: `npm run seed` crea `admin@ai-agency.it` / `admin123` e `operatore@ai-agency.it` / `operator123` (solo DB locale; i pulsanti di compilazione rapida nella pagina di login compaiono solo fuori produzione).
+- **Produzione / primo avvio**: impostare `INITIAL_ADMIN_EMAIL` e `INITIAL_ADMIN_PASSWORD` (min. 12 caratteri), ad es. `fly secrets set INITIAL_ADMIN_EMAIL=... INITIAL_ADMIN_PASSWORD=...`. Il primo login con queste credenziali crea l'admin, solo se nel DB non esiste ancora alcun utente reale. Dopo il primo accesso le variabili possono essere rimosse.

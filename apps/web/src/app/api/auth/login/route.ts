@@ -1,8 +1,63 @@
 import { NextResponse } from 'next/server';
 import { db, users } from '@ai-crm/db';
-import { eq } from 'drizzle-orm';
+import { eq, ne } from 'drizzle-orm';
 import { verifyPassword, createSessionToken, COOKIE_NAME, hashPassword } from '@/lib/auth';
 import { cookies } from 'next/headers';
+import { timingSafeEqual } from 'crypto';
+
+const MIN_BOOTSTRAP_PASSWORD_LENGTH = 12;
+
+function safeEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+/**
+ * Creates the first admin account from environment variables.
+ * Works only while no real (password-enabled) user exists, so it can never be
+ * used to take over an already-configured installation.
+ */
+async function bootstrapInitialAdmin(email: string, password: string) {
+  const envEmail = process.env.INITIAL_ADMIN_EMAIL?.trim().toLowerCase();
+  const envPassword = process.env.INITIAL_ADMIN_PASSWORD;
+  if (!envEmail || !envPassword) return undefined;
+  if (envPassword.length < MIN_BOOTSTRAP_PASSWORD_LENGTH) {
+    console.error(
+      `INITIAL_ADMIN_PASSWORD ignorata: deve avere almeno ${MIN_BOOTSTRAP_PASSWORD_LENGTH} caratteri.`
+    );
+    return undefined;
+  }
+  if (!safeEqual(email, envEmail) || !safeEqual(password, envPassword)) return undefined;
+
+  // System placeholder users (passwordHash 'system_fallback') cannot log in and don't count.
+  const realUser = db
+    .select({ id: users.id })
+    .from(users)
+    .where(ne(users.passwordHash, 'system_fallback'))
+    .limit(1)
+    .get();
+  if (realUser) return undefined;
+
+  const now = new Date().toISOString();
+  const newAdmin = {
+    id: `usr_admin_${Date.now().toString(36)}`,
+    name: 'Amministratore',
+    email: envEmail,
+    passwordHash: await hashPassword(envPassword),
+    role: 'admin' as const,
+    status: 'active' as const,
+    avatar: null,
+    invitedBy: null,
+    activatedAt: now,
+    calendarSyncToken: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.insert(users).values(newAdmin).run();
+  console.log(`Admin iniziale creato: ${envEmail}`);
+  return newAdmin;
+}
 
 export async function POST(request: Request) {
   try {
@@ -18,25 +73,10 @@ export async function POST(request: Request) {
     // Query user in DB
     let user = db.select().from(users).where(eq(users.email, cleanEmail)).get();
 
-    // Auto-provision default admin if users table is empty for quick testing
-    if (!user && cleanEmail === 'admin@ai-agency.it' && password === 'admin123') {
-      const now = new Date().toISOString();
-      const newAdmin = {
-        id: 'usr_admin_default',
-        name: 'Amministratore AI Agency',
-        email: 'admin@ai-agency.it',
-        passwordHash: await hashPassword('admin123'),
-        role: 'admin' as const,
-        status: 'active' as const,
-        avatar: null,
-        invitedBy: null,
-        activatedAt: now,
-        calendarSyncToken: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      db.insert(users).values(newAdmin).run();
-      user = newAdmin;
+    // First-run bootstrap: only when no user can log in yet, and only with the
+    // credentials configured in INITIAL_ADMIN_EMAIL / INITIAL_ADMIN_PASSWORD.
+    if (!user) {
+      user = await bootstrapInitialAdmin(cleanEmail, password);
     }
 
     if (!user) {

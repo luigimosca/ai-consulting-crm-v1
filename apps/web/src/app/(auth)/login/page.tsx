@@ -61,7 +61,7 @@ function LoginForm() {
           <Input
             label="Email *"
             type="email"
-            placeholder="admin@ai-agency.it"
+            placeholder="nome@azienda.it"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -94,7 +94,8 @@ function LoginForm() {
           </Button>
         </form>
 
-        {/* Demo Quick Fills */}
+        {/* Demo Quick Fills: local development only (seed.ts accounts), never in production */}
+        {process.env.NODE_ENV !== 'production' && (
         <div className="pt-4 border-t border-slate-800 space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center">
             Credenziali Demo Rapide
@@ -119,6 +120,7 @@ function LoginForm() {
             </button>
           </div>
         </div>
+        )}
       </CardContent>
     </Card>
   );
