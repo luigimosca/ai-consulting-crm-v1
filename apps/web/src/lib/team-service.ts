@@ -1,3 +1,4 @@
+import { isPasswordLongEnough } from './password-policy';
 import { db, users, sessions, projects, tasks, taskAssignments, projectMembers, userInvitations } from '@ai-crm/db';
 import { eq, and, or, sql, desc, inArray } from 'drizzle-orm';
 import { hashPassword, ProjectRole } from './auth';
@@ -119,6 +120,7 @@ export async function createUserByAdmin(input: CreateUserInput) {
     passwordHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
     status = 'active'; // active once activated, but already valid account
   } else if (input.password && input.password.trim()) {
+    if (!isPasswordLongEnough(input.password)) throw new Error('PASSWORD_TOO_SHORT');
     passwordHash = await hashPassword(input.password.trim());
   } else {
     throw new Error('PASSWORD_OR_INVITE_REQUIRED');
@@ -223,7 +225,7 @@ export async function activateUserInvitation(token: string, newPassword: string)
   }
 
   const invite = check.invite;
-  if (!newPassword || newPassword.length < 6) {
+  if (!isPasswordLongEnough(newPassword)) {
     throw new Error('PASSWORD_TOO_SHORT');
   }
 
@@ -305,6 +307,7 @@ export async function updateUser(userId: string, input: UpdateUserInput) {
   if (input.role !== undefined) updates.role = input.role;
   if (input.status !== undefined) updates.status = input.status;
   if (input.password && input.password.trim()) {
+    if (!isPasswordLongEnough(input.password)) throw new Error('PASSWORD_TOO_SHORT');
     updates.passwordHash = await hashPassword(input.password.trim());
   }
 

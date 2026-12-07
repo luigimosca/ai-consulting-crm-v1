@@ -1,5 +1,6 @@
 'use client';
 
+import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE, isPasswordLongEnough } from '@/lib/password-policy';
 import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -60,8 +61,8 @@ function ActivationContent() {
     e.preventDefault();
     setFormError(null);
 
-    if (password.length < 6) {
-      setFormError('La password deve contenere almeno 6 caratteri.');
+    if (!isPasswordLongEnough(password)) {
+      setFormError(`${PASSWORD_TOO_SHORT_MESSAGE}.`);
       return;
     }
 
@@ -169,7 +170,7 @@ function ActivationContent() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Imposta la tua Password (min. 6 caratteri) *
+                  Imposta la tua Password (min. {MIN_PASSWORD_LENGTH} caratteri) *
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />

@@ -23,6 +23,13 @@ import {
   UserX,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { MIN_PASSWORD_LENGTH, PASSWORD_TOO_SHORT_MESSAGE, isPasswordLongEnough } from '@/lib/password-policy';
+
+function getPasswordFormError(password: string, confirm: string): string | null {
+  if (!isPasswordLongEnough(password)) return `${PASSWORD_TOO_SHORT_MESSAGE}.`;
+  if (password !== confirm) return 'Le due password inserite non coincidono.';
+  return null;
+}
 
 interface TeamUser {
   id: string;
@@ -79,6 +86,7 @@ export default function TeamManagementPage() {
   const [formRole, setFormRole] = useState<'admin' | 'operator'>('operator');
   const [createMode, setCreateMode] = useState<'invite' | 'password'>('invite');
   const [formPassword, setFormPassword] = useState('');
+  const [formPasswordConfirm, setFormPasswordConfirm] = useState('');
   const [formStatus, setFormStatus] = useState<'active' | 'inactive'>('active');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -117,14 +125,22 @@ export default function TeamManagementPage() {
     setFormRole('operator');
     setCreateMode('invite');
     setFormPassword('');
+    setFormPasswordConfirm('');
     setFormError(null);
     setShowCreateModal(true);
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setFormError(null);
+    if (createMode === 'password') {
+      const passwordError = getPasswordFormError(formPassword, formPasswordConfirm);
+      if (passwordError) {
+        setFormError(passwordError);
+        return;
+      }
+    }
+    setSaving(true);
 
     try {
       const payload: any = {
@@ -174,6 +190,7 @@ export default function TeamManagementPage() {
     setFormRole(user.role);
     setFormStatus(user.status);
     setFormPassword('');
+    setFormPasswordConfirm('');
     setFormError(null);
     setShowEditModal(true);
   };
@@ -181,8 +198,15 @@ export default function TeamManagementPage() {
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
-    setSaving(true);
     setFormError(null);
+    if (formPassword.trim() || formPasswordConfirm.trim()) {
+      const passwordError = getPasswordFormError(formPassword, formPasswordConfirm);
+      if (passwordError) {
+        setFormError(passwordError);
+        return;
+      }
+    }
+    setSaving(true);
 
     try {
       const payload: any = {
@@ -720,7 +744,7 @@ export default function TeamManagementPage() {
               {createMode === 'password' && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Password Iniziale (min. 6 caratteri) *
+                    Password Iniziale (min. {MIN_PASSWORD_LENGTH} caratteri) *
                   </label>
                   <input
                     type="password"
@@ -728,8 +752,25 @@ export default function TeamManagementPage() {
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     placeholder="••••••••"
+                    autoComplete="new-password"
+                    minLength={MIN_PASSWORD_LENGTH}
                     className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                   />
+                  <label className="block text-xs font-semibold text-slate-300 mb-1 mt-3">
+                    Conferma Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={formPasswordConfirm}
+                    onChange={(e) => setFormPasswordConfirm(e.target.value)}
+                    placeholder="Ripeti la password"
+                    autoComplete="new-password"
+                    className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                  />
+                  {formPasswordConfirm && formPassword !== formPasswordConfirm && (
+                    <p className="text-[11px] text-red-400 mt-1">Le due password non coincidono.</p>
+                  )}
                   <p className="text-[11px] text-slate-400 mt-1">
                     Nota di sicurezza: la password non viene registrata in chiaro nei log.
                   </p>
@@ -833,15 +874,35 @@ export default function TeamManagementPage() {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1">
-                  Reimposta Password (lascia vuoto per non modificare)
+                  Reimposta Password (min. {MIN_PASSWORD_LENGTH} caratteri, lascia vuoto per non modificare)
                 </label>
                 <input
                   type="password"
                   value={formPassword}
                   onChange={(e) => setFormPassword(e.target.value)}
                   placeholder="Nuova password..."
+                  autoComplete="new-password"
                   className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                 />
+                {formPassword && (
+                  <>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1 mt-3">
+                      Conferma Nuova Password *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={formPasswordConfirm}
+                      onChange={(e) => setFormPasswordConfirm(e.target.value)}
+                      placeholder="Ripeti la nuova password"
+                      autoComplete="new-password"
+                      className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                    {formPasswordConfirm && formPassword !== formPasswordConfirm && (
+                      <p className="text-[11px] text-red-400 mt-1">Le due password non coincidono.</p>
+                    )}
+                  </>
+                )}
               </div>
 
               {formStatus === 'inactive' && (

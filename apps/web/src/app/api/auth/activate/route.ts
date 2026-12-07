@@ -1,3 +1,4 @@
+import { PASSWORD_TOO_SHORT_MESSAGE, isPasswordLongEnough } from '@/lib/password-policy';
 import { NextResponse } from 'next/server';
 import { getInvitationByToken, activateUserInvitation } from '@/lib/team-service';
 
@@ -48,8 +49,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Token e password obbligatori' }, { status: 400 });
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'La password deve contenere almeno 6 caratteri' }, { status: 400 });
+    if (!isPasswordLongEnough(password)) {
+      return NextResponse.json({ error: PASSWORD_TOO_SHORT_MESSAGE }, { status: 400 });
     }
 
     const result = await activateUserInvitation(token, password);

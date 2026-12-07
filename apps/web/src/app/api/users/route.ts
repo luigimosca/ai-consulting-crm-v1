@@ -1,3 +1,4 @@
+import { PASSWORD_TOO_SHORT_MESSAGE, isPasswordLongEnough } from '@/lib/password-policy';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { listTeamUsers, createUserByAdmin, getAvailableTaskAssignees } from '@/lib/team-service';
@@ -47,8 +48,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Nome ed email sono obbligatori' }, { status: 400 });
     }
 
-    if (!createInviteToken && (!password || password.trim().length < 6)) {
-      return NextResponse.json({ error: 'La password deve contenere almeno 6 caratteri' }, { status: 400 });
+    if (!createInviteToken && !isPasswordLongEnough(password)) {
+      return NextResponse.json({ error: PASSWORD_TOO_SHORT_MESSAGE }, { status: 400 });
     }
 
     const created = await createUserByAdmin({

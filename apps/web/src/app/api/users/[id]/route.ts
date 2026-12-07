@@ -1,3 +1,4 @@
+import { PASSWORD_TOO_SHORT_MESSAGE } from '@/lib/password-policy';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { updateUser, getUserProjects } from '@/lib/team-service';
@@ -85,6 +86,9 @@ export async function PATCH(
     }
     if (error?.message === 'USER_NOT_FOUND') {
       return NextResponse.json({ error: 'Utente non trovato' }, { status: 404 });
+    }
+    if (error?.message === 'PASSWORD_TOO_SHORT') {
+      return NextResponse.json({ error: PASSWORD_TOO_SHORT_MESSAGE }, { status: 400 });
     }
     return NextResponse.json({ error: error?.message || 'Errore aggiornamento utente' }, { status: 500 });
   }
