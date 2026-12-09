@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { listAppointments, createAppointment } from '@/lib/activities-service';
+import { parseGoogleSyncOptions } from '@/lib/google-calendar';
 
 export const dynamic = 'force-dynamic';
 
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
         meetingAddress: body.meetingAddress,
         attendees: body.attendees,
         outcomeNotes: body.outcomeNotes,
+        google: parseGoogleSyncOptions(body.google),
       },
       user
     );

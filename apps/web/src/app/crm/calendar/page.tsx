@@ -25,12 +25,13 @@ import {
   Radio,
   Copy,
   RefreshCw,
-  Check
+  Check,
+  Link2,
 } from 'lucide-react';
 
 interface CalendarEvent {
   id: string;
-  eventType: 'appointment' | 'callback' | 'call';
+  eventType: 'appointment' | 'callback' | 'call' | 'google';
   title: string;
   startTime: string;
   endTime: string;
@@ -42,6 +43,44 @@ interface CalendarEvent {
   leadId?: string | null;
   companyId?: string | null;
   userName?: string;
+  googleSyncStatus?: string | null;
+  googleSyncError?: string | null;
+  htmlLink?: string | null;
+  allDay?: boolean;
+  location?: string | null;
+}
+
+interface GoogleCalendarStatus {
+  configured: boolean;
+  connected: boolean;
+  needsReconnect: boolean;
+  googleEmail: string | null;
+}
+
+const GOOGLE_RESULT_MESSAGES: Record<string, { ok: boolean; text: string }> = {
+  connected: { ok: true, text: 'Google Calendar collegato: gli appuntamenti del CRM andranno sul tuo calendario.' },
+  cancelled: { ok: false, text: 'Collegamento a Google annullato.' },
+  scope: { ok: false, text: "Serve il permesso di gestire gli eventi del calendario: riprova e lascia selezionata l'opzione Calendar." },
+  session: { ok: false, text: 'Sessione cambiata durante il collegamento: accedi di nuovo e riprova.' },
+  state: { ok: false, text: 'Collegamento scaduto o non valido: riprova.' },
+  failed: { ok: false, text: 'Google non ha completato il collegamento: riprova tra qualche minuto.' },
+  not_configured: { ok: false, text: "L'accesso Google non è configurato sul server." },
+};
+
+/** Splits "a@x.it, Mario <b@y.it>; c@z.it" into attendee objects. */
+function parseAttendeeEmails(raw: string): Array<{ name: string; email: string }> {
+  const seen = new Set<string>();
+  const result: Array<{ name: string; email: string }> = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const match = part.match(/[^\s<>"',;]+@[^\s<>"',;]+\.[^\s<>"',;]+/);
+    if (!match) continue;
+    const email = match[0].toLowerCase();
+    if (seen.has(email)) continue;
+    seen.add(email);
+    const name = part.replace(match[0], '').replace(/[<>"]/g, '').trim();
+    result.push({ name: name || email, email });
+  }
+  return result;
 }
 
 export default function CalendarPage() {
@@ -66,6 +105,10 @@ export default function CalendarPage() {
   const [copiedFeed, setCopiedFeed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [googleStatus, setGoogleStatus] = useState<GoogleCalendarStatus | null>(null);
+  const [googleNotice, setGoogleNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [googleLoadError, setGoogleLoadError] = useState<string | null>(null);
+  const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
 
   // Form states for modals
   const [newApptForm, setNewApptForm] = useState({
@@ -80,6 +123,9 @@ export default function CalendarPage() {
     durationMinutes: 45,
     leadId: '',
     companyId: '',
+    attendeesRaw: '',
+    createMeet: true,
+    notifyAttendees: true,
   });
 
   const [newCallbackForm, setNewCallbackForm] = useState({
@@ -146,6 +192,7 @@ export default function CalendarPage() {
       const data = await res.json();
       if (data.success && Array.isArray(data.events)) {
         setEvents(data.events);
+        setGoogleLoadError(data.google?.error || null);
       }
     } catch (err) {
       console.error('Errore caricamento calendario:', err);
@@ -157,6 +204,49 @@ export default function CalendarPage() {
   useEffect(() => {
     loadEvents();
   }, [startIso, endIso]);
+
+  const loadGoogleStatus = async () => {
+    try {
+      const res = await fetch('/api/integrations/google-calendar');
+      const data = await res.json();
+      if (data.success) setGoogleStatus(data);
+    } catch (err) {
+      console.error('Stato Google Calendar non disponibile:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadGoogleStatus();
+    // Result of the Google linking flow (?google=connected|cancelled|...)
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get('google');
+    if (result) {
+      setGoogleNotice(GOOGLE_RESULT_MESSAGES[result] || { ok: false, text: 'Collegamento a Google non riuscito.' });
+      params.delete('google');
+      const query = params.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+    }
+  }, []);
+
+  const handleDisconnectGoogle = async () => {
+    if (!confirm('Scollegare Google Calendar? Gli appuntamenti già creati su Google restano lì, ma le modifiche future non verranno più inviate.')) {
+      return;
+    }
+    setDisconnectingGoogle(true);
+    try {
+      const res = await fetch('/api/integrations/google-calendar', { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setGoogleStatus(data);
+        setGoogleNotice({ ok: true, text: 'Google Calendar scollegato.' });
+        await loadEvents();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDisconnectingGoogle(false);
+    }
+  };
 
   // Filter events
   const filteredEvents = useMemo(() => {
@@ -236,6 +326,11 @@ export default function CalendarPage() {
           scheduledEndTime: endIso,
           leadId: newApptForm.leadId || undefined,
           companyId: newApptForm.companyId || undefined,
+          attendees: parseAttendeeEmails(newApptForm.attendeesRaw),
+          google: {
+            createMeet: newApptForm.createMeet,
+            notifyAttendees: newApptForm.notifyAttendees,
+          },
         }),
       });
 
@@ -254,8 +349,22 @@ export default function CalendarPage() {
           durationMinutes: 45,
           leadId: '',
           companyId: '',
+          attendeesRaw: '',
+          createMeet: true,
+          notifyAttendees: true,
         });
-        setActionSuccessMessage('Appuntamento pianificato con successo!');
+        const sync = data.appointment?.googleSync as { status: string; meetingUrl?: string | null; error?: string } | undefined;
+        if (sync?.status === 'error') {
+          setGoogleNotice({ ok: false, text: `Appuntamento salvato nel CRM, ma Google Calendar ha dato errore: ${sync.error}` });
+        } else if (sync?.status === 'synced') {
+          setActionSuccessMessage(
+            sync.meetingUrl?.includes('meet.google.com')
+              ? 'Appuntamento creato su Google Calendar con link Meet!'
+              : 'Appuntamento creato anche su Google Calendar!'
+          );
+        } else {
+          setActionSuccessMessage('Appuntamento pianificato con successo!');
+        }
         setTimeout(() => setActionSuccessMessage(null), 4000);
         await loadEvents();
       } else {
@@ -372,10 +481,17 @@ export default function CalendarPage() {
     setSubmitting(true);
     try {
       if (selectedEvent.eventType === 'appointment') {
+        // Cancelling an appointment that is on Google: ask whether to email the attendees.
+        let notifyAttendees = false;
+        if (status === 'cancelled' && selectedEvent.googleSyncStatus === 'synced') {
+          notifyAttendees = confirm(
+            "L'appuntamento verrà tolto anche da Google Calendar.\n\nVuoi avvisare via email i partecipanti invitati? (OK = avvisa, Annulla = non avvisare)"
+          );
+        }
         const res = await fetch(`/api/activities/appointments/${selectedEvent.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status }),
+          body: JSON.stringify({ status, google: { notifyAttendees } }),
         });
         if (res.ok) {
           setSelectedEvent({ ...selectedEvent, status });
@@ -502,6 +618,27 @@ export default function CalendarPage() {
         </div>
       )}
 
+      {googleNotice && (
+        <div
+          className={`flex items-start justify-between gap-3 px-4 py-3 rounded-xl border text-sm ${
+            googleNotice.ok
+              ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-200'
+              : 'bg-rose-950/40 border-rose-800/60 text-rose-200'
+          }`}
+        >
+          <span>{googleNotice.text}</span>
+          <button onClick={() => setGoogleNotice(null)} className="opacity-70 hover:opacity-100" aria-label="Chiudi">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {googleLoadError && (
+        <div className="px-4 py-3 rounded-xl border bg-amber-950/30 border-amber-800/50 text-amber-200 text-sm">
+          Eventi di Google Calendar non caricati: {googleLoadError}
+        </div>
+      )}
+
       {/* Header & Quick Action Buttons */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
         <div>
@@ -522,10 +659,19 @@ export default function CalendarPage() {
           <button
             onClick={handleOpenSyncModal}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/50 text-sm font-medium transition-all shadow-sm"
-            title="Sincronizzazione in tempo reale con Google Calendar, Apple Calendar o Outlook"
+            title="Collega il tuo Google Calendar o usa il link iCal per Apple Calendar e Outlook"
           >
-            <Radio className="h-4 w-4 text-indigo-400" />
-            <span>Sincronizza Google Calendar</span>
+            {googleStatus?.connected ? (
+              <>
+                <Check className="h-4 w-4 text-emerald-400" />
+                <span>Google Calendar collegato</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-4 w-4 text-indigo-400" />
+                <span>Collega Google Calendar</span>
+              </>
+            )}
           </button>
           <button
             onClick={() => setIsLogCallModalOpen(true)}
@@ -718,25 +864,32 @@ export default function CalendarPage() {
                   <div className="space-y-1 overflow-y-auto max-h-[85px] pr-0.5">
                     {dayEvents.map((evt) => {
                       const isAppt = evt.eventType === 'appointment';
+                      const isGoogle = evt.eventType === 'google';
                       const isOverdue = evt.status === 'overdue';
-                      const timeStr = new Date(evt.startTime).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
+                      const timeStr = evt.allDay
+                        ? 'tutto il giorno'
+                        : new Date(evt.startTime).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          });
 
                       return (
                         <button
                           key={evt.id}
                           onClick={() => setSelectedEvent(evt)}
                           className={`w-full text-left px-2 py-1 rounded text-[11px] truncate font-medium flex items-center gap-1.5 border transition-all ${
-                            isAppt
+                            isGoogle
+                              ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/20'
+                              : isAppt
                               ? 'bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 border-blue-500/20'
                               : isOverdue
                               ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
                               : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
                           }`}
                         >
-                          {isAppt ? (
+                          {isGoogle ? (
+                            <CalendarIcon className="h-3 w-3 flex-shrink-0 text-emerald-400" />
+                          ) : isAppt ? (
                             <Video className="h-3 w-3 flex-shrink-0 text-blue-400" />
                           ) : (
                             <Clock className="h-3 w-3 flex-shrink-0 text-amber-400" />
@@ -764,6 +917,7 @@ export default function CalendarPage() {
             <div className="space-y-3">
               {filteredEvents.map((evt) => {
                 const isAppt = evt.eventType === 'appointment';
+                const isGoogle = evt.eventType === 'google';
                 const isOverdue = evt.status === 'overdue';
                 const startDt = new Date(evt.startTime);
 
@@ -776,14 +930,22 @@ export default function CalendarPage() {
                     <div className="flex items-start gap-3">
                       <div
                         className={`p-2.5 rounded-xl flex-shrink-0 ${
-                          isAppt
+                          isGoogle
+                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                            : isAppt
                             ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
                             : isOverdue
                             ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
                             : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                         }`}
                       >
-                        {isAppt ? <Video className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
+                        {isGoogle ? (
+                          <CalendarIcon className="h-5 w-5" />
+                        ) : isAppt ? (
+                          <Video className="h-5 w-5" />
+                        ) : (
+                          <Clock className="h-5 w-5" />
+                        )}
                       </div>
                       <div>
                         <div className="flex items-center gap-2">
@@ -797,7 +959,7 @@ export default function CalendarPage() {
                                 : 'bg-slate-800 text-slate-300'
                             }`}
                           >
-                            {evt.status}
+                            {isGoogle ? 'Google Calendar' : evt.status}
                           </span>
                         </div>
                         {evt.targetName && (
@@ -825,7 +987,7 @@ export default function CalendarPage() {
                         {startDt.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })}
                       </div>
                       <div className="font-mono">
-                        {startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {evt.allDay ? 'tutto il giorno' : startDt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </div>
                     </div>
                   </div>
@@ -844,14 +1006,22 @@ export default function CalendarPage() {
               <div className="flex items-center gap-2">
                 <span
                   className={`text-xs px-2.5 py-1 rounded-lg font-semibold uppercase tracking-wider ${
-                    selectedEvent.eventType === 'appointment'
+                    selectedEvent.eventType === 'google'
+                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                      : selectedEvent.eventType === 'appointment'
                       ? 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
                       : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                   }`}
                 >
-                  {selectedEvent.eventType === 'appointment' ? 'Appuntamento' : 'Richiamata'}
+                  {selectedEvent.eventType === 'google'
+                    ? 'Google Calendar'
+                    : selectedEvent.eventType === 'appointment'
+                    ? 'Appuntamento'
+                    : 'Richiamata'}
                 </span>
-                <span className="text-xs text-slate-400 uppercase font-mono">{selectedEvent.status}</span>
+                {selectedEvent.eventType !== 'google' && (
+                  <span className="text-xs text-slate-400 uppercase font-mono">{selectedEvent.status}</span>
+                )}
               </div>
               <button
                 onClick={() => setSelectedEvent(null)}
@@ -892,6 +1062,24 @@ export default function CalendarPage() {
                 )}
               </div>
 
+              {selectedEvent.location && (
+                <p className="text-xs text-slate-400 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5" /> {selectedEvent.location}
+                </p>
+              )}
+
+              {selectedEvent.eventType === 'appointment' && selectedEvent.googleSyncStatus === 'synced' && (
+                <p className="text-xs text-emerald-300 flex items-center gap-1.5">
+                  <Check className="h-3.5 w-3.5" /> Presente anche sul tuo Google Calendar
+                </p>
+              )}
+              {selectedEvent.eventType === 'appointment' && selectedEvent.googleSyncStatus === 'error' && (
+                <p className="text-xs text-rose-300 flex items-start gap-1.5">
+                  <AlertTriangle className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  Non inviato a Google Calendar: {selectedEvent.googleSyncError || 'errore sconosciuto'}
+                </p>
+              )}
+
               {selectedEvent.meetingUrl && (
                 <div className="p-3.5 rounded-xl bg-blue-950/20 border border-blue-800/40 flex items-center justify-between">
                   <div className="truncate mr-3">
@@ -912,7 +1100,23 @@ export default function CalendarPage() {
                 </div>
               )}
 
-              {/* Status Update Actions */}
+              {selectedEvent.eventType === 'google' ? (
+                <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-500">Evento del tuo Google Calendar: si modifica da Google.</span>
+                  {selectedEvent.htmlLink && (
+                    <a
+                      href={selectedEvent.htmlLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 border border-slate-700 transition-all flex-shrink-0"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Apri in Google Calendar
+                    </a>
+                  )}
+                </div>
+              ) : (
+              /* Status Update Actions */
               <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   {selectedEvent.eventType === 'appointment' && (
@@ -949,6 +1153,7 @@ export default function CalendarPage() {
                   )}
                 </div>
               </div>
+              )}
             </div>
           </div>
         </div>
@@ -1054,7 +1259,7 @@ export default function CalendarPage() {
               {newApptForm.locationType === 'video_call' ? (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
-                    Link Riunione (Google Meet, Zoom, Teams)
+                    Link Riunione (Google Meet, Zoom, Teams){googleStatus?.connected ? ' – lascia vuoto per creare un Meet' : ''}
                   </label>
                   <input
                     type="url"
@@ -1077,6 +1282,55 @@ export default function CalendarPage() {
                     className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
                   />
                 </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                  Partecipanti (email)
+                </label>
+                <input
+                  type="text"
+                  placeholder="mario.rossi@azienda.it, anna@studio.it"
+                  value={newApptForm.attendeesRaw}
+                  onChange={(e) => setNewApptForm({ ...newApptForm, attendeesRaw: e.target.value })}
+                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {googleStatus?.connected ? (
+                <div className="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-2 text-xs">
+                  <div className="text-emerald-300 font-semibold flex items-center gap-1.5">
+                    <CalendarIcon className="h-3.5 w-3.5" /> Verrà aggiunto al tuo Google Calendar ({googleStatus.googleEmail})
+                  </div>
+                  {newApptForm.locationType === 'video_call' && !newApptForm.meetingUrl && (
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newApptForm.createMeet}
+                        onChange={(e) => setNewApptForm({ ...newApptForm, createMeet: e.target.checked })}
+                        className="accent-emerald-500"
+                      />
+                      Crea il link Google Meet
+                    </label>
+                  )}
+                  {parseAttendeeEmails(newApptForm.attendeesRaw).length > 0 && (
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newApptForm.notifyAttendees}
+                        onChange={(e) => setNewApptForm({ ...newApptForm, notifyAttendees: e.target.checked })}
+                        className="accent-emerald-500"
+                      />
+                      Invia l&apos;invito via email ai partecipanti
+                    </label>
+                  )}
+                </div>
+              ) : (
+                googleStatus?.configured && (
+                  <p className="text-xs text-slate-500">
+                    Collega Google Calendar (pulsante in alto) per creare il link Meet e inviare gli inviti in automatico.
+                  </p>
+                )
               )}
 
               <div>
@@ -1364,12 +1618,57 @@ export default function CalendarPage() {
                 <Radio className="h-6 w-6" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-white">Sincronizzazione Google Calendar & iCal</h3>
+                <h3 className="text-lg font-bold text-white">Google Calendar e altri calendari</h3>
                 <p className="text-xs text-slate-400">
-                  Iscriviti al feed live con notifiche automatiche prima di ogni scadenza
+                  Collegamento diretto con il tuo account Google, oppure link iCal in sola lettura
                 </p>
               </div>
             </div>
+
+            {/* Direct Google Calendar link (OAuth) */}
+            <div className="mb-6 p-4 rounded-xl bg-emerald-950/20 border border-emerald-800/40 space-y-3 text-sm">
+              <div className="flex items-center gap-2 text-emerald-300 font-semibold text-xs uppercase tracking-wider">
+                <Link2 className="h-4 w-4" /> Collegamento diretto con Google (consigliato)
+              </div>
+              {googleStatus?.connected ? (
+                <>
+                  <p className="text-xs text-emerald-100/80 leading-relaxed">
+                    Collegato a <strong>{googleStatus.googleEmail}</strong>. Gli appuntamenti che crei qui vanno subito sul tuo
+                    Google Calendar, con link Meet e inviti ai partecipanti se li chiedi; i tuoi impegni di Google compaiono in
+                    verde in questo calendario. Se usavi anche il link iCal qui sotto puoi toglierlo da Google, per non vedere
+                    gli appuntamenti due volte.
+                  </p>
+                  <button
+                    onClick={handleDisconnectGoogle}
+                    disabled={disconnectingGoogle}
+                    className="text-xs text-rose-400 hover:text-rose-300 font-medium disabled:opacity-50"
+                  >
+                    {disconnectingGoogle ? 'Scollegamento...' : 'Scollega Google Calendar'}
+                  </button>
+                </>
+              ) : googleStatus && !googleStatus.configured ? (
+                <p className="text-xs text-slate-400">L&apos;accesso Google non è configurato sul server.</p>
+              ) : (
+                <>
+                  <p className="text-xs text-emerald-100/80 leading-relaxed">
+                    {googleStatus?.needsReconnect
+                      ? 'Il collegamento con Google è scaduto o è stato revocato: ricollegalo per riprendere la sincronizzazione.'
+                      : 'Accedi con il tuo account Google e autorizza il CRM a gestire gli eventi del tuo calendario: appuntamenti sincronizzati in tempo reale nei due sensi, link Meet e inviti automatici.'}
+                  </p>
+                  <a
+                    href="/api/auth/google/calendar"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs transition-all"
+                  >
+                    <Link2 className="h-4 w-4" />
+                    {googleStatus?.needsReconnect ? 'Ricollega Google Calendar' : 'Collega con Google'}
+                  </a>
+                </>
+              )}
+            </div>
+
+            <h4 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-3">
+              In alternativa: link iCal (sola lettura, per Apple Calendar e Outlook)
+            </h4>
 
             {loadingSync ? (
               <div className="py-12 flex flex-col items-center justify-center text-slate-400 gap-3">

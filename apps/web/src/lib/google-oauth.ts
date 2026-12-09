@@ -49,23 +49,43 @@ function base64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+
+/**
+ * 'login' signs the user into the CRM; 'calendar' links the Google Calendar of
+ * the already signed-in user `userId` (offline access, refresh token).
+ */
+export type GoogleOAuthPurpose = 'login' | 'calendar';
+
 export interface GoogleOAuthState {
   state: string;
   nonce: string;
   verifier: string;
   redirect: string;
+  purpose?: GoogleOAuthPurpose;
+  userId?: string;
 }
 
-export function createOAuthState(redirect: string): GoogleOAuthState {
+export function createOAuthState(
+  redirect: string,
+  extra?: { purpose: GoogleOAuthPurpose; userId?: string }
+): GoogleOAuthState {
   return {
     state: base64url(crypto.randomBytes(24)),
     nonce: base64url(crypto.randomBytes(24)),
     verifier: base64url(crypto.randomBytes(48)),
     redirect: sanitizeRedirect(redirect),
+    purpose: extra?.purpose ?? 'login',
+    ...(extra?.userId ? { userId: extra.userId } : {}),
   };
 }
 
-export function buildAuthorizationUrl(config: GoogleOAuthConfig, redirectUri: string, s: GoogleOAuthState): string {
+export function buildAuthorizationUrl(
+  config: GoogleOAuthConfig,
+  redirectUri: string,
+  s: GoogleOAuthState,
+  options?: { loginHint?: string }
+): string {
   const challenge = base64url(crypto.createHash('sha256').update(s.verifier).digest());
   const params = new URLSearchParams({
     client_id: config.clientId,
@@ -78,6 +98,15 @@ export function buildAuthorizationUrl(config: GoogleOAuthConfig, redirectUri: st
     code_challenge_method: 'S256',
     prompt: 'select_account',
   });
+  if (s.purpose === 'calendar') {
+    // Offline access is required to keep syncing when the user is not on the page;
+    // prompt=consent makes Google return a refresh token on every new link.
+    params.set('scope', `openid email ${GOOGLE_CALENDAR_SCOPE}`);
+    params.set('access_type', 'offline');
+    params.set('include_granted_scopes', 'true');
+    params.set('prompt', 'consent select_account');
+  }
+  if (options?.loginHint) params.set('login_hint', options.loginHint);
   return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
 
@@ -91,7 +120,15 @@ export function parseOAuthState(raw: string | undefined): GoogleOAuthState | nul
       typeof parsed?.verifier === 'string' &&
       typeof parsed?.redirect === 'string'
     ) {
-      return { ...parsed, redirect: sanitizeRedirect(parsed.redirect) };
+      const purpose: GoogleOAuthPurpose = parsed.purpose === 'calendar' ? 'calendar' : 'login';
+      return {
+        state: parsed.state,
+        nonce: parsed.nonce,
+        verifier: parsed.verifier,
+        redirect: sanitizeRedirect(parsed.redirect),
+        purpose,
+        ...(typeof parsed.userId === 'string' ? { userId: parsed.userId } : {}),
+      };
     }
   } catch {
     // fall through
@@ -111,6 +148,13 @@ export interface GoogleIdentity {
   picture: string | null;
 }
 
+export interface GoogleTokenSet {
+  accessToken: string | null;
+  refreshToken: string | null;
+  expiresIn: number | null;
+  scope: string | null;
+}
+
 /** Exchanges the authorization code and returns the verified Google identity. */
 export async function exchangeCodeForIdentity(
   config: GoogleOAuthConfig,
@@ -118,6 +162,16 @@ export async function exchangeCodeForIdentity(
   redirectUri: string,
   s: GoogleOAuthState
 ): Promise<GoogleIdentity> {
+  return (await exchangeCode(config, code, redirectUri, s)).identity;
+}
+
+/** Exchanges the authorization code: verified identity plus the raw OAuth tokens. */
+export async function exchangeCode(
+  config: GoogleOAuthConfig,
+  code: string,
+  redirectUri: string,
+  s: GoogleOAuthState
+): Promise<{ identity: GoogleIdentity; tokens: GoogleTokenSet }> {
   const res = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -132,7 +186,13 @@ export async function exchangeCodeForIdentity(
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`GOOGLE_TOKEN_EXCHANGE_FAILED_${res.status}`);
-  const tokens = (await res.json()) as { id_token?: string };
+  const tokens = (await res.json()) as {
+    id_token?: string;
+    access_token?: string;
+    refresh_token?: string;
+    expires_in?: number;
+    scope?: string;
+  };
   if (!tokens.id_token) throw new Error('GOOGLE_NO_ID_TOKEN');
 
   const { payload } = await jwtVerify(tokens.id_token, GOOGLE_JWKS, {
@@ -148,8 +208,16 @@ export async function exchangeCodeForIdentity(
   }
 
   return {
-    email: payload.email.trim().toLowerCase(),
-    name: typeof payload.name === 'string' ? payload.name : null,
-    picture: typeof payload.picture === 'string' ? payload.picture : null,
+    identity: {
+      email: payload.email.trim().toLowerCase(),
+      name: typeof payload.name === 'string' ? payload.name : null,
+      picture: typeof payload.picture === 'string' ? payload.picture : null,
+    },
+    tokens: {
+      accessToken: tokens.access_token ?? null,
+      refreshToken: tokens.refresh_token ?? null,
+      expiresIn: typeof tokens.expires_in === 'number' ? tokens.expires_in : null,
+      scope: tokens.scope ?? null,
+    },
   };
 }

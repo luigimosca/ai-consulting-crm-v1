@@ -1452,6 +1452,9 @@ export const crmAppointments = sqliteTable(
       .references(() => users.id),
     attendeesJson: text('attendees_json').notNull().default('[]'),
     outcomeNotes: text('outcome_notes'),
+    googleEventId: text('google_event_id'),
+    googleSyncStatus: text('google_sync_status'),
+    googleSyncError: text('google_sync_error'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
@@ -1463,6 +1466,25 @@ export const crmAppointments = sqliteTable(
     statusIdx: index('crm_appts_status_idx').on(table.status),
   })
 );
+
+// Google Calendar connection per CRM user (OAuth refresh token, encrypted at rest).
+export const googleCalendarConnections = sqliteTable('google_calendar_connections', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  googleEmail: text('google_email').notNull(),
+  calendarId: text('calendar_id').notNull().default('primary'),
+  refreshTokenEnc: text('refresh_token_enc').notNull(),
+  accessTokenEnc: text('access_token_enc'),
+  accessTokenExpiresAt: text('access_token_expires_at'),
+  scope: text('scope'),
+  status: text('status', { enum: ['active', 'revoked'] }).notNull().default('active'),
+  lastError: text('last_error'),
+  connectedAt: text('connected_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export type GoogleCalendarConnection = typeof googleCalendarConnections.$inferSelect;
 
 export const crmCallbacks = sqliteTable(
   'crm_callbacks',

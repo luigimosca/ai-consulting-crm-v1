@@ -5,6 +5,7 @@ import {
   updateAppointment,
   deleteAppointment,
 } from '@/lib/activities-service';
+import { parseGoogleSyncOptions } from '@/lib/google-calendar';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,7 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
 
-    const updated = await updateAppointment(id, body, user);
+    const updated = await updateAppointment(id, { ...body, google: parseGoogleSyncOptions(body?.google) }, user);
     if (!updated) {
       return NextResponse.json({ error: 'Appuntamento non trovato' }, { status: 404 });
     }
@@ -66,14 +67,16 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const user = await requireAuth(['admin', 'operator']);
     const { id } = await params;
 
-    const ok = await deleteAppointment(id, user);
+    // ?notify=1 also emails the Google Calendar attendees about the cancellation.
+    const notify = new URL(request.url).searchParams.get('notify') === '1';
+    const ok = await deleteAppointment(id, user, { notifyAttendees: notify });
     if (!ok) {
       return NextResponse.json({ error: 'Appuntamento non trovato' }, { status: 404 });
     }

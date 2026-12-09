@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server';
 import { db, users } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
-import { COOKIE_NAME, createSessionToken } from '@/lib/auth';
+import { COOKIE_NAME, createSessionToken, getCurrentUser } from '@/lib/auth';
+import { hasCalendarScope, saveConnection } from '@/lib/google-calendar';
 import {
   GOOGLE_STATE_COOKIE,
+  exchangeCode,
   exchangeCodeForIdentity,
   getAppOrigin,
   getGoogleConfig,
   getRedirectUri,
   parseOAuthState,
   safeEqual,
+  type GoogleOAuthState,
 } from '@/lib/google-oauth';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +44,13 @@ export async function GET(request: Request) {
     return res;
   };
 
+  const saved = parseOAuthState(readCookie(request, GOOGLE_STATE_COOKIE));
+
+  // Linking Google Calendar (user already signed in to the CRM).
+  if (saved?.purpose === 'calendar') {
+    return handleCalendarLink(request, url, origin, saved);
+  }
+
   const config = getGoogleConfig();
   if (!config) return fail('google_not_configured');
 
@@ -49,7 +59,6 @@ export async function GET(request: Request) {
 
   const code = url.searchParams.get('code');
   const returnedState = url.searchParams.get('state');
-  const saved = parseOAuthState(readCookie(request, GOOGLE_STATE_COOKIE));
   if (!code || !returnedState || !saved || !safeEqual(returnedState, saved.state)) {
     return fail('google_state');
   }
@@ -95,4 +104,56 @@ export async function GET(request: Request) {
   });
   response.cookies.set(GOOGLE_STATE_COOKIE, '', { path: '/api/auth/google', maxAge: 0 });
   return response;
+}
+
+async function handleCalendarLink(
+  request: Request,
+  url: URL,
+  origin: string,
+  saved: GoogleOAuthState
+): Promise<NextResponse> {
+  const done = (result: string) => {
+    const res = NextResponse.redirect(`${origin}/crm/calendar?google=${result}`);
+    res.cookies.set(GOOGLE_STATE_COOKIE, '', { path: '/api/auth/google', maxAge: 0 });
+    return res;
+  };
+
+  const config = getGoogleConfig();
+  if (!config) return done('not_configured');
+  if (url.searchParams.get('error')) return done('cancelled');
+
+  const code = url.searchParams.get('code');
+  const returnedState = url.searchParams.get('state');
+  if (!code || !returnedState || !safeEqual(returnedState, saved.state)) return done('state');
+
+  // The link must be completed by the same CRM user who started it.
+  const current = await getCurrentUser();
+  if (!current || current.status === 'inactive' || !saved.userId || current.userId !== saved.userId) {
+    return done('session');
+  }
+
+  let result;
+  try {
+    result = await exchangeCode(config, code, getRedirectUri(request), saved);
+  } catch (error) {
+    console.error('Google Calendar link error:', error);
+    return done('failed');
+  }
+
+  // The user can untick the calendar permission on Google's consent screen.
+  if (!hasCalendarScope(result.tokens.scope)) return done('scope');
+
+  try {
+    saveConnection(current.userId, {
+      googleEmail: result.identity.email,
+      refreshToken: result.tokens.refreshToken,
+      accessToken: result.tokens.accessToken,
+      expiresIn: result.tokens.expiresIn,
+      scope: result.tokens.scope,
+    });
+  } catch (error) {
+    console.error('Google Calendar link save error:', error);
+    return done('failed');
+  }
+  return done('connected');
 }

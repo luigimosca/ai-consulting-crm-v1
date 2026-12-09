@@ -17,6 +17,13 @@ import {
 import { eq, ne, and, desc, asc, gte, lte, or, inArray } from 'drizzle-orm';
 import { UserSessionPayload } from './auth';
 import { logActivity } from './activity-logger';
+import {
+  isGoogleCalendarConnected,
+  removeAppointmentFromGoogle,
+  syncAppointmentToGoogle,
+  type GoogleSyncOptions,
+  type GoogleSyncResult,
+} from './google-calendar';
 import crypto from 'crypto';
 
 // ============================================================================
@@ -95,6 +102,8 @@ export interface CreateAppointmentInput {
   meetingAddress?: string | null;
   attendees?: Array<{ name: string; email?: string; role?: string }>;
   outcomeNotes?: string | null;
+  /** Google Calendar options, used only when the organiser has linked Google. */
+  google?: GoogleSyncOptions;
 }
 
 export interface UpdateAppointmentInput {
@@ -109,6 +118,8 @@ export interface UpdateAppointmentInput {
   meetingAddress?: string | null;
   attendees?: Array<{ name: string; email?: string; role?: string }>;
   outcomeNotes?: string | null;
+  /** Google Calendar options, used only when the organiser has linked Google. */
+  google?: GoogleSyncOptions;
 }
 
 export interface CreateCallbackInput {
@@ -308,7 +319,7 @@ export async function getCallById(id: string) {
 export async function createAppointment(
   input: CreateAppointmentInput,
   user: UserSessionPayload
-): Promise<CrmAppointment> {
+): Promise<CrmAppointment & { googleSync?: GoogleSyncResult }> {
   const appointmentId = `appt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const now = new Date().toISOString();
 
@@ -335,6 +346,9 @@ export async function createAppointment(
     organizerUserId: user.userId,
     attendeesJson: JSON.stringify(input.attendees || []),
     outcomeNotes: input.outcomeNotes || null,
+    googleEventId: null,
+    googleSyncStatus: null,
+    googleSyncError: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -355,6 +369,15 @@ export async function createAppointment(
     },
   });
 
+  if (isGoogleCalendarConnected(user.userId)) {
+    const googleSync = await syncAppointmentToGoogle(appointmentId, {
+      createMeet: input.google?.createMeet ?? true,
+      notifyAttendees: input.google?.notifyAttendees ?? false,
+    });
+    const fresh = db.select().from(crmAppointments).where(eq(crmAppointments.id, appointmentId)).get();
+    return { ...(fresh ?? newAppt), googleSync };
+  }
+
   return newAppt;
 }
 
@@ -362,7 +385,7 @@ export async function updateAppointment(
   id: string,
   input: UpdateAppointmentInput,
   user: UserSessionPayload
-): Promise<CrmAppointment | null> {
+): Promise<(CrmAppointment & { googleSync?: GoogleSyncResult }) | null> {
   const existing = db
     .select()
     .from(crmAppointments)
@@ -402,12 +425,35 @@ export async function updateAppointment(
     before: existing,
   });
 
+  // Only changes that matter to Google are pushed (e.g. "completed" is CRM-only).
+  const googleRelevant =
+    input.title !== undefined ||
+    input.description !== undefined ||
+    input.scheduledStartTime !== undefined ||
+    input.scheduledEndTime !== undefined ||
+    input.locationType !== undefined ||
+    input.meetingUrl !== undefined ||
+    input.meetingAddress !== undefined ||
+    input.attendees !== undefined ||
+    input.google?.createMeet === true ||
+    (input.status !== undefined && (input.status === 'cancelled') !== (existing.status === 'cancelled'));
+
+  if (googleRelevant && (existing.googleEventId || isGoogleCalendarConnected(existing.organizerUserId))) {
+    const googleSync = await syncAppointmentToGoogle(id, {
+      createMeet: input.google?.createMeet ?? false,
+      notifyAttendees: input.google?.notifyAttendees ?? false,
+    });
+    const fresh = db.select().from(crmAppointments).where(eq(crmAppointments.id, id)).get();
+    return { ...(fresh ?? { ...existing, ...updateData }), googleSync };
+  }
+
   return { ...existing, ...updateData };
 }
 
 export async function deleteAppointment(
   id: string,
-  user: UserSessionPayload
+  user: UserSessionPayload,
+  options?: { notifyAttendees?: boolean }
 ): Promise<boolean> {
   const existing = db
     .select()
@@ -416,6 +462,8 @@ export async function deleteAppointment(
     .get();
 
   if (!existing) return false;
+
+  await removeAppointmentFromGoogle(existing, options?.notifyAttendees ?? false);
 
   db.delete(crmAppointments).where(eq(crmAppointments.id, id)).run();
 
@@ -740,7 +788,7 @@ export async function listCallbacks(params?: {
 
 export interface CalendarEvent {
   id: string;
-  eventType: 'appointment' | 'callback' | 'call';
+  eventType: 'appointment' | 'callback' | 'call' | 'google';
   title: string;
   startTime: string;
   endTime: string;
@@ -752,6 +800,13 @@ export interface CalendarEvent {
   leadId?: string | null;
   companyId?: string | null;
   userName?: string;
+  /** Appointments: state of the copy on Google Calendar. */
+  googleSyncStatus?: string | null;
+  googleSyncError?: string | null;
+  /** Google events (read only). */
+  htmlLink?: string | null;
+  allDay?: boolean;
+  location?: string | null;
 }
 
 export async function getCalendarEvents(params: {
@@ -786,6 +841,8 @@ export async function getCalendarEvents(params: {
       leadId: a.leadId,
       companyId: a.companyId,
       userName: a.organizer?.name || undefined,
+      googleSyncStatus: a.googleSyncStatus,
+      googleSyncError: a.googleSyncError,
     });
   }
 
@@ -1124,6 +1181,8 @@ export async function generateUserIcsCalendarFeed(token: string): Promise<string
   });
 
   for (const a of appts) {
+    // Already on the user's Google Calendar through the direct link: avoid duplicates.
+    if (a.googleEventId) continue;
     const dtStart = formatIcsDate(a.scheduledStartTime);
     const dtEnd = formatIcsDate(a.scheduledEndTime);
     if (!dtStart || !dtEnd) continue;
