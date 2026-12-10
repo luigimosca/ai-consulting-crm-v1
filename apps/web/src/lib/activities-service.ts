@@ -807,6 +807,7 @@ export interface CalendarEvent {
   htmlLink?: string | null;
   allDay?: boolean;
   location?: string | null;
+  recurring?: boolean;
 }
 
 export async function getCalendarEvents(params: {

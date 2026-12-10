@@ -424,10 +424,13 @@ export interface GoogleCalendarEventView {
   meetingUrl: string | null;
   htmlLink: string | null;
   location: string | null;
+  /** Occurrence of a repeating Google event. */
+  recurring: boolean;
 }
 
 interface GoogleApiEvent {
   id: string;
+  recurringEventId?: string;
   status?: string;
   summary?: string;
   location?: string;
@@ -478,6 +481,7 @@ export async function listGoogleEvents(userId: string, startIso: string, endIso:
       meetingUrl: item.hangoutLink || null,
       htmlLink: item.htmlLink || null,
       location: item.location || null,
+      recurring: Boolean(item.recurringEventId),
     });
   }
   return events;

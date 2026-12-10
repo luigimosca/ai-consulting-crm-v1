@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Check,
   Link2,
+  Repeat,
 } from 'lucide-react';
 
 interface CalendarEvent {
@@ -48,6 +49,74 @@ interface CalendarEvent {
   htmlLink?: string | null;
   allDay?: boolean;
   location?: string | null;
+  recurring?: boolean;
+}
+
+type TypeFilter = 'all' | 'appointment' | 'callback' | 'google';
+
+/** Calendar day of a date in the browser's time zone (YYYY-MM-DD). */
+function localDayKey(value: Date | string): string {
+  const d = typeof value === 'string' ? new Date(value) : value;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** All-day events first, then by start time. */
+function compareEvents(a: CalendarEvent, b: CalendarEvent): number {
+  if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? -1 : 1;
+  return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+}
+
+const MAX_EVENTS_PER_DAY = 3;
+
+function formatEventTime(evt: CalendarEvent): string {
+  return evt.allDay
+    ? 'tutto il giorno'
+    : new Date(evt.startTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * One line in a month cell. CRM appointments and callbacks are solid chips;
+ * Google events are plain text, so personal and repeating items stay in the background.
+ */
+function MonthEventChip({ evt, onClick }: { evt: CalendarEvent; onClick: () => void }) {
+  const timeStr = evt.allDay ? 'giorno' : formatEventTime(evt);
+  if (evt.eventType === 'google') {
+    return (
+      <button
+        onClick={onClick}
+        title={`${evt.title} (Google Calendar${evt.recurring ? ', ricorrente' : ''})`}
+        className="w-full text-left px-1.5 py-0.5 rounded text-[11px] flex items-center gap-1.5 text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 transition-colors"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70 flex-shrink-0" />
+        <span className="font-mono text-[10px] text-slate-500 flex-shrink-0">{timeStr}</span>
+        <span className="truncate">{evt.title}</span>
+        {evt.recurring && <Repeat className="h-2.5 w-2.5 flex-shrink-0 text-slate-600" aria-label="ricorrente" />}
+      </button>
+    );
+  }
+  const isAppt = evt.eventType === 'appointment';
+  const isOverdue = evt.status === 'overdue';
+  return (
+    <button
+      onClick={onClick}
+      title={evt.title}
+      className={`w-full text-left px-2 py-1 rounded text-[11px] truncate font-medium flex items-center gap-1.5 border transition-all ${
+        isAppt
+          ? 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 border-blue-500/30'
+          : isOverdue
+          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
+          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
+      }`}
+    >
+      {isAppt ? (
+        <Video className="h-3 w-3 flex-shrink-0 text-blue-400" />
+      ) : (
+        <Clock className="h-3 w-3 flex-shrink-0 text-amber-400" />
+      )}
+      <span className="font-mono text-[10px] opacity-75 flex-shrink-0">{timeStr}</span>
+      <span className="truncate">{evt.title}</span>
+    </button>
+  );
 }
 
 interface GoogleCalendarStatus {
@@ -88,7 +157,8 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<'month' | 'week' | 'agenda'>('month');
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'appointment' | 'callback'>('all');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
 
   // Modals state
@@ -249,15 +319,41 @@ export default function CalendarPage() {
   };
 
   // Filter events
+  // Month view loads the whole 6-week grid: counters only consider the month on screen.
+  const periodEvents = useMemo(() => {
+    if (viewMode !== 'month') return events;
+    const monthPrefix = localDayKey(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)).slice(0, 7);
+    return events.filter((e) => localDayKey(e.startTime).startsWith(monthPrefix));
+  }, [events, viewMode, currentDate]);
+
+  const typeCounts = useMemo(() => {
+    const counts = { all: periodEvents.length, appointment: 0, callback: 0, google: 0 };
+    for (const e of periodEvents) {
+      if (e.eventType === 'appointment' || e.eventType === 'callback' || e.eventType === 'google') counts[e.eventType]++;
+    }
+    return counts;
+  }, [periodEvents]);
+
   const filteredEvents = useMemo(() => {
-    if (typeFilter === 'all') return events;
-    return events.filter((e) => e.eventType === typeFilter);
+    const list = typeFilter === 'all' ? events : events.filter((e) => e.eventType === typeFilter);
+    return [...list].sort(compareEvents);
   }, [events, typeFilter]);
+
+  const eventsByDay = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const e of filteredEvents) {
+      const key = localDayKey(e.startTime);
+      const list = map.get(key);
+      if (list) list.push(e);
+      else map.set(key, [e]);
+    }
+    return map;
+  }, [filteredEvents]);
 
   // Statistics KPIs
   const stats = useMemo(() => {
-    const appts = events.filter((e) => e.eventType === 'appointment');
-    const callbacks = events.filter((e) => e.eventType === 'callback');
+    const appts = periodEvents.filter((e) => e.eventType === 'appointment');
+    const callbacks = periodEvents.filter((e) => e.eventType === 'callback');
     const overdueCallbacks = callbacks.filter((c) => c.status === 'overdue');
     const pendingCallbacks = callbacks.filter((c) => c.status === 'pending');
 
@@ -266,7 +362,7 @@ export default function CalendarPage() {
       pendingCallbacks: pendingCallbacks.length,
       overdueCallbacks: overdueCallbacks.length,
     };
-  }, [events]);
+  }, [periodEvents]);
 
   // Navigation handlers
   const handlePrev = () => {
@@ -771,7 +867,7 @@ export default function CalendarPage() {
                 typeFilter === 'all' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Tutti ({events.length})
+              Tutti ({typeCounts.all})
             </button>
             <button
               onClick={() => setTypeFilter('appointment')}
@@ -779,7 +875,7 @@ export default function CalendarPage() {
                 typeFilter === 'appointment' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Appuntamenti
+              Appuntamenti ({typeCounts.appointment})
             </button>
             <button
               onClick={() => setTypeFilter('callback')}
@@ -787,8 +883,18 @@ export default function CalendarPage() {
                 typeFilter === 'callback' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              Richiamate
+              Richiamate ({typeCounts.callback})
             </button>
+            {(googleStatus?.connected || typeCounts.google > 0) && (
+              <button
+                onClick={() => setTypeFilter('google')}
+                className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  typeFilter === 'google' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Google ({typeCounts.google})
+              </button>
+            )}
           </div>
 
           {/* View Mode */}
@@ -830,16 +936,23 @@ export default function CalendarPage() {
           {/* Month Day Grid */}
           <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-800/60">
             {monthDays.map((cell, idx) => {
-              const dateIsoStr = cell.date.toISOString().slice(0, 10);
-              const isToday = new Date().toISOString().slice(0, 10) === dateIsoStr;
+              const dayKey = localDayKey(cell.date);
+              const isToday = localDayKey(new Date()) === dayKey;
 
-              // Events for this day
-              const dayEvents = filteredEvents.filter((e) => e.startTime.slice(0, 10) === dateIsoStr);
+              // Events for this day (local calendar day), CRM items before Google ones
+              const dayEvents = eventsByDay.get(dayKey) || [];
+              const ordered = [
+                ...dayEvents.filter((e) => e.eventType !== 'google'),
+                ...dayEvents.filter((e) => e.eventType === 'google'),
+              ];
+              const shown =
+                ordered.length > MAX_EVENTS_PER_DAY ? ordered.slice(0, MAX_EVENTS_PER_DAY - 1) : ordered;
+              const hiddenCount = ordered.length - shown.length;
 
               return (
                 <div
                   key={idx}
-                  className={`min-h-[120px] p-2 flex flex-col justify-between transition-colors ${
+                  className={`min-h-[120px] p-2 flex flex-col transition-colors ${
                     cell.isCurrentMonth ? 'bg-slate-900/50 hover:bg-slate-800/30' : 'bg-slate-950/40 text-slate-600'
                   } ${isToday ? 'ring-2 ring-inset ring-blue-500/50 bg-blue-950/15' : ''}`}
                 >
@@ -855,50 +968,21 @@ export default function CalendarPage() {
                     >
                       {cell.date.getDate()}
                     </span>
-                    {dayEvents.length > 0 && (
-                      <span className="text-[10px] text-slate-500 font-mono">{dayEvents.length}</span>
-                    )}
                   </div>
 
                   {/* Day Events Stack */}
-                  <div className="space-y-1 overflow-y-auto max-h-[85px] pr-0.5">
-                    {dayEvents.map((evt) => {
-                      const isAppt = evt.eventType === 'appointment';
-                      const isGoogle = evt.eventType === 'google';
-                      const isOverdue = evt.status === 'overdue';
-                      const timeStr = evt.allDay
-                        ? 'tutto il giorno'
-                        : new Date(evt.startTime).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          });
-
-                      return (
-                        <button
-                          key={evt.id}
-                          onClick={() => setSelectedEvent(evt)}
-                          className={`w-full text-left px-2 py-1 rounded text-[11px] truncate font-medium flex items-center gap-1.5 border transition-all ${
-                            isGoogle
-                              ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/20'
-                              : isAppt
-                              ? 'bg-blue-500/10 hover:bg-blue-500/20 text-blue-300 border-blue-500/20'
-                              : isOverdue
-                              ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
-                              : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
-                          }`}
-                        >
-                          {isGoogle ? (
-                            <CalendarIcon className="h-3 w-3 flex-shrink-0 text-emerald-400" />
-                          ) : isAppt ? (
-                            <Video className="h-3 w-3 flex-shrink-0 text-blue-400" />
-                          ) : (
-                            <Clock className="h-3 w-3 flex-shrink-0 text-amber-400" />
-                          )}
-                          <span className="font-mono text-[10px] opacity-75">{timeStr}</span>
-                          <span className="truncate">{evt.title}</span>
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-0.5">
+                    {shown.map((evt) => (
+                      <MonthEventChip key={evt.id} evt={evt} onClick={() => setSelectedEvent(evt)} />
+                    ))}
+                    {hiddenCount > 0 && (
+                      <button
+                        onClick={() => setSelectedDay(dayKey)}
+                        className="w-full text-left px-1.5 py-0.5 text-[11px] font-medium text-blue-400 hover:text-blue-300 hover:underline"
+                      >
+                        +{hiddenCount} {hiddenCount === 1 ? 'altro' : 'altri'}
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -959,7 +1043,7 @@ export default function CalendarPage() {
                                 : 'bg-slate-800 text-slate-300'
                             }`}
                           >
-                            {isGoogle ? 'Google Calendar' : evt.status}
+                            {isGoogle ? (evt.recurring ? 'Google · ricorrente' : 'Google Calendar') : evt.status}
                           </span>
                         </div>
                         {evt.targetName && (
@@ -999,6 +1083,43 @@ export default function CalendarPage() {
       )}
 
       {/* EVENT DETAIL MODAL */}
+      {selectedDay && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 flex items-center justify-center p-4"
+          onClick={() => setSelectedDay(null)}
+        >
+          <div
+            className="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl p-5 shadow-2xl max-h-[80vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-base font-semibold text-white capitalize">
+                {new Date(`${selectedDay}T12:00:00`).toLocaleDateString('it-IT', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+              </h3>
+              <button onClick={() => setSelectedDay(null)} className="text-slate-400 hover:text-white" aria-label="Chiudi">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-1">
+              {(eventsByDay.get(selectedDay) || []).map((evt) => (
+                <MonthEventChip
+                  key={evt.id}
+                  evt={evt}
+                  onClick={() => {
+                    setSelectedDay(null);
+                    setSelectedEvent(evt);
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-slate-900 border border-slate-800 w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95">

@@ -200,15 +200,18 @@ async function main() {
                 { id: 'x2', summary: 'Copia CRM', start: { dateTime: '2026-12-16T10:00:00Z' }, end: { dateTime: '2026-12-16T11:00:00Z' }, extendedProperties: { private: { crmAppointmentId: 'appt_x' } } },
                 { id: 'x3', status: 'cancelled', start: { dateTime: '2026-12-16T10:00:00Z' }, end: { dateTime: '2026-12-16T11:00:00Z' } },
                 { id: 'x4', summary: 'Ferie', start: { date: '2026-12-24' }, end: { date: '2026-12-25' } },
+                { id: 'x5_20261217', recurringEventId: 'x5', summary: 'Pillola', start: { dateTime: '2026-12-17T07:39:00+01:00' }, end: { dateTime: '2026-12-17T07:40:00+01:00' } },
               ],
             },
           }
         : null,
   ];
   const gEvents = await gcal.listGoogleEvents('usr_g1', '2026-12-01T00:00:00Z', '2026-12-31T23:59:59Z');
-  assert(gEvents.length === 2 && gEvents[0].id === 'google_x1' && gEvents[0].htmlLink, 'Google events listed, CRM copies and cancelled excluded');
+  assert(gEvents.length === 3 && gEvents[0].id === 'google_x1' && gEvents[0].htmlLink, 'Google events listed, CRM copies and cancelled excluded');
   const ferie = gEvents.find((e) => e.title === 'Ferie')!;
   assert(ferie.allDay && new Date(ferie.startTime).getDate() === 24, 'all-day event kept on its day');
+  const pillola = gEvents.find((e) => e.title === 'Pillola');
+  assert(Boolean(pillola?.recurring) && !gEvents.find((e) => e.title === 'Dentista')?.recurring, 'recurring occurrences are flagged, single events are not');
 
   // 13. Expired token: refresh; revoked grant: link marked to redo
   db.update(googleCalendarConnections).set({ accessTokenExpiresAt: '2000-01-01T00:00:00Z' }).where(eq(googleCalendarConnections.userId, 'usr_g1')).run();
