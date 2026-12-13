@@ -35,7 +35,15 @@ export async function POST(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { ratingValue, reviewCount, platform, sourceUrl, notes } = body;
+    const { platform, sourceUrl, notes } = body;
+    const ratingValue = Number(body.ratingValue);
+    const reviewCount = Number(body.reviewCount);
+    if (!Number.isFinite(ratingValue) || ratingValue < 1 || ratingValue > 5) {
+      return NextResponse.json({ error: 'La valutazione deve essere un numero tra 1 e 5' }, { status: 400 });
+    }
+    if (!Number.isInteger(reviewCount) || reviewCount < 0) {
+      return NextResponse.json({ error: 'Il numero di recensioni deve essere un intero non negativo' }, { status: 400 });
+    }
 
     const lead = db.select().from(leads).where(eq(leads.id, id)).get();
     if (!lead) {
@@ -83,8 +91,8 @@ export async function POST(
       sourceName: platform || 'Audit Ufficiale Reputazione',
       sourceUrl: sourceUrl || null,
       hasPublicRating: true,
-      ratingValue: Number(ratingValue),
-      reviewCount: Number(reviewCount),
+      ratingValue,
+      reviewCount,
       signalsJson: JSON.stringify(signals),
       collectedAt: now,
     }).run();

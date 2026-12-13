@@ -99,7 +99,7 @@ export function ConsultingAuditReport({
   const normSector = (sector || '').toLowerCase();
   const isEcommerce = normSector.includes('ecommerce') || normSector.includes('retail');
   const isMedical = normSector.includes('med') || normSector.includes('fisioterap') || companyName.toLowerCase().includes('fisio') || companyName.toLowerCase().includes('dott');
-  const isRestaurant = normSector.includes('ristor') || normSector.includes('horeca') || normSector.includes('hotel') || companyName.toLowerCase().includes('pizz') || companyName.toLowerCase().includes('todisco');
+  const isRestaurant = normSector.includes('ristor') || normSector.includes('horeca') || normSector.includes('hotel') || companyName.toLowerCase().includes('pizz');
   const isLegal = normSector.includes('legal') || normSector.includes('avvocat') || normSector.includes('commercialist');
 
   // Calcolo dinamico del Sentiment e Soluzioni in base al settore se non forniti esplicitamente
@@ -283,16 +283,22 @@ export function ConsultingAuditReport({
     },
   ];
 
-  // Canali di reputazione dinamici
+  // Canali di reputazione: il voto compare solo se registrato nel CRM
   const dynamicReputationChannels = reputationChannels.length > 0 ? reputationChannels : [
     {
       platform: 'google_maps',
       label: `Google Maps (${cleanCity})`,
       url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${companyName} ${cleanCity}`)}`,
-      rating: 4.6,
-      reviewCount: 45,
+      rating: null,
+      reviewCount: null,
     },
   ];
+  const bestVerifiedRating = dynamicReputationChannels.reduce<number | null>(
+    (best, rc) => (typeof rc.rating === 'number' && (best === null || rc.rating > best) ? rc.rating : best),
+    null
+  );
+  const hasRealSentiment = Boolean(sentiment);
+  const solutionsSectionNumber = hasRealSentiment ? 3 : 2;
 
   // Domande di chiusura commerciale per il consulente
   const renderClosingQuestions = () => {
@@ -429,7 +435,14 @@ export function ConsultingAuditReport({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-950/80 print:bg-blue-50 border border-blue-800/80 print:border-blue-300 text-blue-300 print:text-blue-800 font-medium hover:underline"
               >
                 <Star className="h-3 w-3 text-amber-400 fill-amber-400" />
-                <span>{rc.label} {rc.rating ? `(${rc.rating} ★)` : ''}</span>
+                <span>
+                  {rc.label}{' '}
+                  {typeof rc.rating === 'number'
+                    ? `(${rc.rating.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ★${
+                        typeof rc.reviewCount === 'number' ? `, ${rc.reviewCount.toLocaleString('it-IT')} recensioni` : ''
+                      })`
+                    : ''}
+                </span>
                 <ExternalLink className="h-2.5 w-2.5" />
               </a>
             ))}
@@ -457,7 +470,7 @@ export function ConsultingAuditReport({
             <span>Sintesi Esecutiva per la Direzione</span>
           </h2>
           <p className="text-xs leading-relaxed text-slate-300 print:text-slate-800">
-            L'analisi strategica condotta su <strong>{companyName}</strong> ({cleanCity}) evidenzia un'eccellente reputazione sul territorio e un forte potenziale commerciale non ancora pienamente sfruttato dai canali digitali. I colli di bottiglia riscontrati riguardano la gestione manuale dei contatti, la mancanza di automazioni di risposta 24/7 su WhatsApp/Web e la necessità di canalizzare i clienti soddisfatti in recensioni verificate per dominare il mercato locale.
+            L'analisi strategica condotta su <strong>{companyName}</strong> ({cleanCity}) evidenzia {bestVerifiedRating !== null && bestVerifiedRating >= 4.3 ? "un'ottima reputazione online verificata e " : 'un '}forte potenziale commerciale non ancora pienamente sfruttato dai canali digitali. I colli di bottiglia riscontrati riguardano la gestione manuale dei contatti, la mancanza di automazioni di risposta 24/7 su WhatsApp/Web e la necessità di canalizzare i clienti soddisfatti in recensioni verificate per dominare il mercato locale.
           </p>
         </div>
 
@@ -517,7 +530,8 @@ export function ConsultingAuditReport({
           </div>
         </div>
 
-        {/* SECTION 2: Analisi Approfondita Sentiment & Feedback Clienti */}
+        {/* SECTION 2: Sentiment clienti, solo con dati reali */}
+        {hasRealSentiment && (
         <div className="space-y-4 pt-4 border-t border-slate-800 print:border-slate-300">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-white print:text-black flex items-center gap-2">
@@ -587,11 +601,13 @@ export function ConsultingAuditReport({
           </div>
         </div>
 
+        )}
+
         {/* SECTION 3: Piano di Risoluzione con Intelligenza Artificiale */}
         <div className="space-y-4 pt-4 border-t border-slate-800 print:border-slate-300">
           <h2 className="text-base font-bold text-white print:text-black flex items-center gap-2">
             <Zap className="h-5 w-5 text-emerald-400 print:text-emerald-600" />
-            <span>3. Piano di Risoluzione con Agenti AI Personalizzati</span>
+            <span>{solutionsSectionNumber}. Piano di Risoluzione con Agenti AI Personalizzati</span>
           </h2>
 
           <div className="space-y-3">
@@ -602,7 +618,7 @@ export function ConsultingAuditReport({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <span className="text-xs font-bold text-rose-300 print:text-rose-700">
-                    Criticità Rilevata: "{sol.issue}"
+                    {hasRealSentiment ? 'Criticità Rilevata' : 'Criticità Tipica del Settore'}: "{sol.issue}"
                   </span>
                   <span className="text-[11px] font-bold text-emerald-300 print:text-emerald-800 bg-emerald-950/80 print:bg-emerald-100 px-2 py-0.5 rounded">
                     {sol.impact}

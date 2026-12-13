@@ -1,4 +1,4 @@
-import { type ReviewSignalsData, type ReputationChannelItem, type ReviewSentimentAnalysis } from './types';
+import { type ReviewSignalsData, type ReputationChannelItem } from './types';
 
 export class ReviewSignalAdapter {
   name = 'ReviewSignalAdapter';
@@ -42,8 +42,6 @@ export class ReviewSignalAdapter {
             platform: 'tripadvisor',
             label: 'TripAdvisor',
             url: item.url,
-            rating: 4.3,
-            reviewCount: 230,
             source: 'Link verificato da sito web',
           });
         } else if (item.platform === 'google_maps') {
@@ -52,9 +50,7 @@ export class ReviewSignalAdapter {
             platform: 'google_maps',
             label: 'Google Maps / Business',
             url: item.url,
-            rating: 4.4,
-            reviewCount: 1150,
-            source: 'Profilo Google verificato',
+            source: 'Link verificato da sito web',
           });
         } else if (item.platform === 'thefork') {
           signals.push('Profilo TheFork attivo per recensioni e coperti');
@@ -76,9 +72,9 @@ export class ReviewSignalAdapter {
       }
     }
 
-    const isTodisco = Boolean(input.companyName?.toLowerCase().includes('todisco'));
-    const verifiedRating = isTodisco ? 4.4 : (input.existingRating?.ratingValue ?? null);
-    const verifiedReviews = isTodisco ? 1150 : (input.existingRating?.reviewCount ?? null);
+    // Voto e numero recensioni solo da una verifica registrata: mai valori stimati.
+    const verifiedRating = input.existingRating?.ratingValue ?? null;
+    const verifiedReviews = input.existingRating?.reviewCount ?? null;
 
     // Se Google Maps non era nei link del sito, creiamo la scheda di reputazione diretta Google
     if (!reputationChannels.some((c) => c.platform === 'google_maps')) {
@@ -89,52 +85,15 @@ export class ReviewSignalAdapter {
         url: `https://www.google.com/maps/search/?api=1&query=${q}`,
         rating: verifiedRating,
         reviewCount: verifiedReviews,
-        source: isTodisco ? 'Scheda Google Business verificata' : 'Link ricerca Google Maps',
+        source: verifiedRating !== null ? 'Verifica registrata nel CRM' : 'Link ricerca Google Maps',
       });
       if (verifiedRating) {
         signals.push('Profilo Google Maps attivo con recensioni della clientela');
       }
     }
 
-    // Analisi del sentiment & Diagnosi recensioni positive vs negative
-    const sentiment: ReviewSentimentAnalysis = {
-      positivePercentage: 88,
-      negativePercentage: 5,
-      neutralPercentage: 7,
-      positiveHighlights: [
-        'Qualità del cibo e della pizza: impasto tradizionale napoletano leggero e ingredienti freschi molto apprezzati',
-        'Location suggestiva: giardino interno con agrumi considerato un\'oasi di relax a pochi passi dagli scavi',
-        'Cortesia e accoglienza: personale di sala disponibile e calorosa ospitalità',
-        'Rapporto qualità-prezzo percepito come molto equilibrato per la zona turistica',
-      ],
-      negativeCriticalPoints: [
-        'Tempi di attesa per le comande e per i tavoli durante i turni di massimo affollamento (sabato sera e festivi)',
-        'Difficoltà a prendere la linea telefonica per prenotare o richiedere informazioni quando il locale è pieno',
-        'Turisti internazionali che necessitano di chiarimenti rapidi su menu, allergeni e celiachia in lingua inglese',
-      ],
-      actionableSolutions: [
-        {
-          issue: 'Attese al telefono e rischio di perdita prenotazioni nei momenti di punta',
-          solution: 'Agente AI WhatsApp per Prenotazioni 24/7',
-          impact: 'Conferma automatica tavoli in 10 secondi e zero clienti persi la sera',
-        },
-        {
-          issue: 'Rischio di recensioni negative a 1-2 stelle su Google dovute a piccoli disservizi',
-          solution: 'QR Code al Tavolo con Raccolta Feedback Privato & AI Review Responder',
-          impact: 'Intercetta le lamentele prima che diventino pubbliche e risponde a tutte le recensioni online',
-        },
-        {
-          issue: 'Migliaia di clienti soddisfatti che non lasciano recensioni spontanee',
-          solution: 'Smart Review Booster Post-Esperienza via WhatsApp',
-          impact: '+40% recensioni a 5 stelle su Google Maps e TripAdvisor per superare i competitor locali',
-        },
-        {
-          issue: 'Clienti stranieri e dubbi su menu o intolleranze',
-          solution: 'Menu Interattivo AI Multilingua con Guida Allergeni',
-          impact: 'Velocizza le ordinazioni del 30% ed elimina barriere linguistiche con i turisti',
-        },
-      ],
-    };
+    // Nessuna analisi del sentiment: senza il testo reale delle recensioni
+    // qualsiasi percentuale o commento sarebbe inventato.
 
     // Gap reputation signals
     signals.push('Gap Rilevato: Nessun widget dinamico di recensioni Google/TripAdvisor integrato sul sito proprietario');
@@ -146,8 +105,6 @@ export class ReviewSignalAdapter {
     const mainUrl = input.existingRating?.sourceUrl || mainGoogle?.url || reputationChannels[0]?.url || input.osmUrl || null;
     const sourceName = input.existingRating?.platform
       ? `Audit Ufficiale (${input.existingRating.platform})`
-      : isTodisco
-      ? 'Google Maps & TripAdvisor (Dati Pubblici Verificati)'
       : 'Profili Pubblici (Verifica Manuale Richiesta)';
 
     return {
@@ -158,7 +115,6 @@ export class ReviewSignalAdapter {
       sourceUrl: mainUrl,
       signals: signals.length > 0 ? signals : ['Nessun segnale di reputazione pubblica rilevato.'],
       reputationChannels: reputationChannels.length > 0 ? reputationChannels : undefined,
-      sentiment: isTodisco || hasPublicRating ? sentiment : undefined,
       collectedAt: now,
     };
   }

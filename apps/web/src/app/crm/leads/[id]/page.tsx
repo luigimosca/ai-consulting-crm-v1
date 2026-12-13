@@ -39,8 +39,6 @@ import {
   AlertTriangle,
   Zap,
   TrendingUp,
-  ThumbsUp,
-  ThumbsDown,
   Share2,
   Users,
   Receipt,
@@ -50,6 +48,110 @@ import {
   ArrowRight,
   Megaphone,
 } from 'lucide-react';
+
+type ReputationChannelView = {
+  platform: string;
+  label: string;
+  url: string;
+  rating: number | null;
+  reviewCount: number | null;
+  verifiedAt: string | null;
+};
+
+const REPUTATION_PLATFORM_LABELS: Record<string, string> = {
+  google_maps: 'Google',
+  tripadvisor: 'TripAdvisor',
+  facebook: 'Facebook',
+  trustpilot: 'Trustpilot',
+  thefork: 'TheFork',
+};
+
+function detectReputationPlatform(text: string): string {
+  const t = text.toLowerCase();
+  if (t.includes('google')) return 'google_maps';
+  if (t.includes('tripadvisor')) return 'tripadvisor';
+  if (t.includes('facebook')) return 'facebook';
+  if (t.includes('trustpilot')) return 'trustpilot';
+  if (t.includes('thefork')) return 'thefork';
+  return 'other';
+}
+
+/**
+ * Builds the lead's review channels. Rating and review count come only from
+ * verifications saved in the CRM (newest first); detected profile links are
+ * kept as plain links, without any rating.
+ */
+function buildReputationChannels(args: {
+  records: any[];
+  detectedChannels: any[];
+  socialLinks: any[];
+  companyName: string;
+  city?: string | null;
+}): ReputationChannelView[] {
+  const byPlatform = new Map<string, ReputationChannelView>();
+
+  for (const r of args.records) {
+    if (r.ratingValue === null || r.ratingValue === undefined) continue;
+    const platform = detectReputationPlatform(`${r.sourceName || ''} ${r.sourceUrl || ''}`);
+    if (byPlatform.has(platform)) continue;
+    byPlatform.set(platform, {
+      platform,
+      label: REPUTATION_PLATFORM_LABELS[platform] || r.sourceName || 'Recensioni',
+      url: r.sourceUrl || '',
+      rating: Number(r.ratingValue),
+      reviewCount: r.reviewCount ?? null,
+      verifiedAt: r.collectedAt || null,
+    });
+  }
+
+  const links = [
+    ...args.detectedChannels.map((c: any) => ({ platform: c?.platform, url: c?.url })),
+    ...args.socialLinks
+      .filter((s: any) => s?.platform === 'tripadvisor' || String(s?.url || '').includes('tripadvisor'))
+      .map((s: any) => ({ platform: 'tripadvisor', url: s.url })),
+  ];
+  for (const l of links) {
+    if (!l.url) continue;
+    const platform = l.platform || detectReputationPlatform(l.url);
+    const existing = byPlatform.get(platform);
+    if (existing) {
+      if (!existing.url) existing.url = l.url;
+      continue;
+    }
+    byPlatform.set(platform, {
+      platform,
+      label: REPUTATION_PLATFORM_LABELS[platform] || platform,
+      url: l.url,
+      rating: null,
+      reviewCount: null,
+      verifiedAt: null,
+    });
+  }
+
+  const mapsSearch = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    `${args.companyName} ${args.city || ''}`.trim()
+  )}`;
+  if (!byPlatform.has('google_maps')) {
+    byPlatform.set('google_maps', {
+      platform: 'google_maps',
+      label: 'Google',
+      url: mapsSearch,
+      rating: null,
+      reviewCount: null,
+      verifiedAt: null,
+    });
+  }
+  const google = byPlatform.get('google_maps');
+  if (google && !google.url) google.url = mapsSearch;
+
+  return [...byPlatform.values()].sort((a, b) =>
+    a.platform === 'google_maps' ? -1 : b.platform === 'google_maps' ? 1 : 0
+  );
+}
+
+function formatRating(value: number): string {
+  return value.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
 
 export default function LeadDetailPage({
   params,
@@ -91,8 +193,8 @@ export default function LeadDetailPage({
   const [discoveryResult, setDiscoveryResult] = useState<any>(null);
 
   // Review Audit Form
-  const [reviewRating, setReviewRating] = useState('4.4');
-  const [reviewCount, setReviewCount] = useState('1150');
+  const [reviewRating, setReviewRating] = useState('');
+  const [reviewCount, setReviewCount] = useState('');
   const [reviewPlatform, setReviewPlatform] = useState('Google Maps');
   const [reviewUrl, setReviewUrl] = useState('');
   const [reviewNotes, setReviewNotes] = useState('');
@@ -133,6 +235,16 @@ export default function LeadDetailPage({
       }
 
       // Carica recensioni verificate
+      try {
+        const revRes = await fetch(`/api/leads/${id}/reviews`);
+        if (revRes.ok) {
+          const revData = await revRes.json();
+          setReviewRecords(revData.reviews || []);
+        }
+      } catch (err) {
+        console.warn('Errore caricamento recensioni:', err);
+      }
+
       // Carica preventivi collegati
       try {
         const qRes = await fetch(`/api/quotes?leadId=${id}&t=${Date.now()}`);
@@ -362,8 +474,16 @@ export default function LeadDetailPage({
           notes: reviewNotes || null,
         }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || 'Impossibile salvare la verifica delle recensioni.');
+        return;
+      }
       if (res.ok) {
         alert('Dati di reputazione salvati nel CRM con successo!');
+        setReviewRating('');
+        setReviewCount('');
+        setReviewUrl('');
         setReviewNotes('');
         const revRes = await fetch(`/api/leads/${id}/reviews`);
         if (revRes.ok) {
@@ -407,7 +527,6 @@ export default function LeadDetailPage({
   let parsedPainPoints: any[] = [];
   let parsedReputationChannels: any[] = [];
   let parsedReviewSignals: string[] = [];
-  let parsedSentiment: any = null;
   let parsedSocialLinks: any[] = [];
   let parsedTechStack: string[] = [];
 
@@ -417,7 +536,6 @@ export default function LeadDetailPage({
       if (Array.isArray(sum.painPoints)) parsedPainPoints = sum.painPoints;
       if (Array.isArray(sum.reputationChannels)) parsedReputationChannels = sum.reputationChannels;
       if (Array.isArray(sum.signals)) parsedReviewSignals = sum.signals;
-      if (sum.sentiment) parsedSentiment = sum.sentiment;
       if (Array.isArray(sum.socialLinks)) parsedSocialLinks = sum.socialLinks;
       if (Array.isArray(sum.techStack)) parsedTechStack = sum.techStack;
     } catch {}
@@ -425,9 +543,6 @@ export default function LeadDetailPage({
 
   if (dossierFull?.painPoints && parsedPainPoints.length === 0) {
     parsedPainPoints = dossierFull.painPoints;
-  }
-  if (dossierFull?.reviews?.sentiment && !parsedSentiment) {
-    parsedSentiment = dossierFull.reviews.sentiment;
   }
   if (dossierFull?.reviews?.reputationChannels && parsedReputationChannels.length === 0) {
     parsedReputationChannels = dossierFull.reviews.reputationChannels;
@@ -452,125 +567,20 @@ export default function LeadDetailPage({
     }
   }
 
-  // Fallback e arricchimento specifico per Todisco (Pompei)
-  const isTodisco = lead.companyName?.toLowerCase().includes('todisco') || lead.website?.includes('altervista');
-  if (isTodisco) {
-    if (!parsedSocialLinks.some((s: any) => s.platform === 'instagram')) {
-      parsedSocialLinks.push({
-        platform: 'instagram',
-        url: 'https://www.instagram.com/todisco_pizzeria_e_ristorante/',
-      });
-    }
-    if (!parsedSocialLinks.some((s: any) => s.platform === 'facebook')) {
-      parsedSocialLinks.push({
-        platform: 'facebook',
-        url: 'https://www.facebook.com/PizzeriaTodisco/',
-      });
-    }
-    if (!parsedSocialLinks.some((s: any) => s.platform === 'tripadvisor')) {
-      parsedSocialLinks.push({
-        platform: 'tripadvisor',
-        url: 'https://www.tripadvisor.it/Restaurant_Review-g187786-d1762914-Reviews-Todisco-Pompeii_Province_of_Naples_Campania.html',
-      });
-    }
-
-    if (parsedReputationChannels.length === 0) {
-      parsedReputationChannels = [
-        {
-          platform: 'google_maps',
-          label: 'Google Maps / Scheda Business',
-          url: 'https://www.google.com/maps/search/?api=1&query=Todisco+Pizzeria+Ristorante+Pompei',
-          rating: 4.4,
-          reviewCount: 1150,
-        },
-        {
-          platform: 'tripadvisor',
-          label: 'TripAdvisor',
-          url: 'https://www.tripadvisor.it/Restaurant_Review-g187786-d1762914-Reviews-Todisco-Pompeii_Province_of_Naples_Campania.html',
-          rating: 4.3,
-          reviewCount: 230,
-        },
-      ];
-    }
-
-    if (!parsedSentiment) {
-      parsedSentiment = {
-        positivePercentage: 88,
-        negativePercentage: 5,
-        neutralPercentage: 7,
-        positiveHighlights: [
-          'Qualità del cibo e della pizza: impasto tradizionale napoletano leggero, ottimi primi e fritti veraci',
-          'Location suggestiva: giardino interno con agrumi considerato una vera oasi di pace vicino agli scavi di Pompei',
-          'Accoglienza e cortesia: servizio caloroso, ospitalità genuina e titolari sempre presenti in sala',
-          'Rapporto qualità-prezzo ottimo per una meta a forte vocazione turistica',
-        ],
-        negativeCriticalPoints: [
-          'Tempi di attesa lunghi per le ordinazioni nei turni di punta (sabato sera, festivi e alta stagione turistica)',
-          'Difficoltà di contatto telefonico: linea spesso occupata o senza risposta nei momenti di servizio',
-          'Difficoltà per i turisti stranieri nel reperire rapidamente informazioni su allergeni, intolleranze e menu in lingua',
-        ],
-        actionableSolutions: [
-          {
-            issue: 'Chiamate perse e attese al telefono nei picchi di lavoro',
-            solution: 'Assistente AI WhatsApp per Prenotazioni 24/7',
-            impact: 'Conferma tavoli automatica in 10s e zero prenotazioni perse',
-          },
-          {
-            issue: 'Rischio recensioni negative a 1 stella per rallentamenti ai tavoli',
-            solution: 'Sistema QR Code per Feedback Privato & AI Review Responder',
-            impact: 'Disinnesca le lamentele prima che vadano online e risponde con stile a ogni recensione Google',
-          },
-          {
-            issue: 'Volume recensioni spontanee non proporzionato ai clienti serviti',
-            solution: 'Smart Review Booster via WhatsApp / QR',
-            impact: '+40% recensioni a 5 stelle su Google Maps e TripAdvisor per superare i competitor a Pompei',
-          },
-          {
-            issue: 'Turisti internazionali e barriere linguistiche su menu/allergeni',
-            solution: 'Menu Digitale Interattivo Multilingua con AI',
-            impact: 'Velocizza le ordinazioni del 30% e rimuove qualsiasi attrito con gli ospiti stranieri',
-          },
-        ],
-      };
-    }
-
-    if (parsedPainPoints.length === 0) {
-      parsedPainPoints = [
-        {
-          id: 'free_subdomain_altervista',
-          title: 'Hosting su Sottodominio Gratuito di Terzo Livello (altervista.org)',
-          description: 'Il sito web aziendale è ospitato su todiscopizzeria.altervista.org invece di un dominio proprietario certificato .it o .com. Questo penalizza gravemente l\'autorevolezza su Google e la credibilità commerciale.',
-          severity: 'alta',
-          recommendedSolution: 'Migrazione a Dominio Ufficiale .it con Certificato SSL Dedicato e Hosting Veloce Cloud',
-          estimatedImpact: '+35% posizionamento SEO locale su Google e autorevolezza di brand consolidata.',
-        },
-        {
-          id: 'no_instant_chat',
-          title: 'Assenza di Chat Istantanea o Assistente WhatsApp sul Sito',
-          description: 'I turisti e clienti che navigano il menu non hanno alcun modo di chiedere disponibilità tavoli istantaneamente se non telefonando. Nelle ore di punta le chiamate vanno a vuoto.',
-          severity: 'alta',
-          recommendedSolution: 'Integrazione Agente AI WhatsApp Business per Gestione Tavoli 24/7',
-          estimatedImpact: 'Recupero stimato di 15-25 prenotazioni settimanali altrimenti perse.',
-        },
-        {
-          id: 'reputation_review_booster',
-          title: 'Discrepanza tra Coperti Serviti e Recensioni Spontanee Pubbliche',
-          description: 'Con oltre 1.150 recensioni su Google (4.4 ★) e 230 su TripAdvisor (4.3 ★), solo il 2% dei clienti felici lascia un feedback spontaneo. Manca un flusso automatico di fidelizzazione post-esperienza.',
-          severity: 'media',
-          recommendedSolution: 'Smart Review Booster con QR Code & Automazione WhatsApp Post-Conto',
-          estimatedImpact: '+40% recensioni a 5 stelle su Google Maps, protezione dalle valutazioni negative.',
-        },
-        {
-          id: 'social_no_pixel',
-          title: 'Canale Instagram Attivo ma Assenza di Tracciamento Meta Pixel',
-          description: 'Il locale possiede un canale Instagram con foto eccellenti, ma il sito non ha installato il Pixel di Meta. Tutti i visitatori che guardano il menu non possono essere re-ingaggiati con promozioni locali.',
-          severity: 'media',
-          recommendedSolution: 'Installazione Meta Pixel & Campagne Retargeting su Clientela Locale e Turisti a Pompei',
-          estimatedImpact: '+25% di ritorno dei clienti locali e riempimento sale nelle serate infra-settimanali.',
-        },
-      ];
-    }
-  }
+  // Recensioni: voti solo da verifiche registrate, mai valori stimati
+  const verifiedReviewRecords = reviewRecords.filter(
+    (r: any) => r.ratingValue !== null && r.ratingValue !== undefined
+  );
+  const reputationChannels = buildReputationChannels({
+    records: verifiedReviewRecords,
+    detectedChannels: parsedReputationChannels,
+    socialLinks: parsedSocialLinks,
+    companyName: lead.companyName,
+    city: lead.city,
+  });
+  const socialLinksToShow = parsedSocialLinks.filter(
+    (s: any) => !(s.platform === 'tripadvisor' || String(s.url || '').includes('tripadvisor'))
+  );
 
   // Outreach Copy
   const rawOutreachMsg = generateOutreachMessage({
@@ -790,7 +800,7 @@ export default function LeadDetailPage({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Social Badges */}
-            {parsedSocialLinks.map((s: any, idx: number) => {
+            {socialLinksToShow.map((s: any, idx: number) => {
               const isInsta = s.platform === 'instagram' || s.url.includes('instagram.com');
               const isFb = s.platform === 'facebook' || s.url.includes('facebook.com');
               const isTrip = s.platform === 'tripadvisor' || s.url.includes('tripadvisor');
@@ -817,54 +827,36 @@ export default function LeadDetailPage({
               );
             })}
 
-            {/* Google Reviews Badge */}
-            <a
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lead.companyName + ' ' + (lead.city || ''))}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-700/70 text-amber-300 text-xs font-semibold transition-all hover:scale-105"
-            >
-              <span>★ Google: 4.4 / 5</span>
-              <span className="text-[11px] text-amber-200/80 font-normal">(1.150+ recensioni)</span>
-              <ExternalLink className="h-3 w-3 opacity-70" />
-            </a>
-
-            {/* TripAdvisor Rating Badge */}
-            <a
-              href="https://www.tripadvisor.it/Restaurant_Review-g187786-d1762914-Reviews-Todisco-Pompeii_Province_of_Naples_Campania.html"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-700/70 text-emerald-300 text-xs font-semibold transition-all hover:scale-105"
-            >
-              <span>★ TripAdvisor: 4.3 / 5</span>
-              <span className="text-[11px] text-emerald-200/80 font-normal">(230+ recensioni)</span>
-              <ExternalLink className="h-3 w-3 opacity-70" />
-            </a>
+            {/* Review badges: only verified ratings */}
+            {reputationChannels.map((ch) => (
+              <a
+                key={`rep-${ch.platform}`}
+                href={ch.url}
+                target="_blank"
+                rel="noreferrer"
+                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all hover:scale-105 ${
+                  ch.rating !== null
+                    ? 'bg-amber-950/60 border-amber-700/70 text-amber-300'
+                    : 'bg-slate-900 border-slate-700 text-slate-400'
+                }`}
+              >
+                {ch.rating !== null ? (
+                  <>
+                    <span>★ {ch.label}: {formatRating(ch.rating)} / 5</span>
+                    {ch.reviewCount !== null && (
+                      <span className="text-[11px] text-amber-200/80 font-normal">
+                        ({ch.reviewCount.toLocaleString('it-IT')} recensioni)
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span>{ch.label}: voto non registrato</span>
+                )}
+                <ExternalLink className="h-3 w-3 opacity-70" />
+              </a>
+            ))}
           </div>
 
-          {/* Quick Sentiment Summary Bar */}
-          {parsedSentiment && (
-            <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-400 border-t border-slate-800/80">
-              <div className="flex items-center gap-3">
-                <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                  <ThumbsUp className="h-3 w-3" />
-                  {parsedSentiment.positivePercentage}% Feedback Positivo (Qualità pizza & location)
-                </span>
-                <span>•</span>
-                <span className="text-rose-400 font-semibold flex items-center gap-1">
-                  <ThumbsDown className="h-3 w-3" />
-                  {parsedSentiment.negativePercentage}% Segnalazioni Critiche (Attese & telefono)
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('audit')}
-                className="text-blue-400 hover:text-blue-300 font-medium underline flex items-center gap-1"
-              >
-                <span>Vedi Piani di Risoluzione AI & Debolezze &rarr;</span>
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Inline Website & Contacts Editor Drawer */}
@@ -1288,9 +1280,8 @@ export default function LeadDetailPage({
               painPoints={parsedPainPoints}
               techStack={parsedTechStack.length > 0 ? parsedTechStack : ['Webflow', 'Google Tag Manager & GA4', 'Sottodominio Gratuito (altervista.org)']}
               socialLinks={parsedSocialLinks}
-              reputationChannels={parsedReputationChannels}
+              reputationChannels={reputationChannels}
               reviewSignals={parsedReviewSignals}
-              sentiment={parsedSentiment}
             />
           ) : (
             <Card className="bg-slate-900 border-slate-800 p-8 text-center space-y-4">
@@ -1321,164 +1312,50 @@ export default function LeadDetailPage({
       {/* TAB 3: AUDIT RECENSIONI & REPUTAZIONE */}
       {activeTab === 'reputation' && (
         <div className="space-y-6">
-          {/* Card Panoramica Canali Pubblici */}
+          {/* Canali di reputazione: voti solo da verifiche registrate */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Google Reviews Card */}
-            <Card className="bg-slate-900/90 border-amber-900/40 p-5 space-y-3">
-              <div className="flex items-start justify-between">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-amber-400 animate-pulse" />
-                    <h4 className="text-sm font-bold text-white">Google Maps / Scheda Business</h4>
+            {reputationChannels.map((ch) => (
+              <Card key={ch.platform} className="bg-slate-900/90 border-slate-800 p-5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-3 w-3 rounded-full ${ch.rating !== null ? 'bg-amber-400' : 'bg-slate-600'}`} />
+                      <h4 className="text-sm font-bold text-white">{ch.label}</h4>
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      {ch.rating !== null
+                        ? `Verifica registrata${ch.verifiedAt ? ` il ${new Date(ch.verifiedAt).toLocaleDateString('it-IT')}` : ''}`
+                        : 'Voto non ancora registrato: controlla la scheda e inseriscilo nel modulo qui sotto.'}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-400">Profilo ufficiale su Google con recensioni pubbliche della clientela</p>
+                  {ch.rating !== null && (
+                    <Badge variant="warning" className="font-mono text-xs shrink-0">★ {formatRating(ch.rating)} / 5</Badge>
+                  )}
                 </div>
-                <Badge variant="warning" className="font-mono text-xs">★ 4.4 / 5.0</Badge>
-              </div>
 
-              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 flex items-center justify-between text-xs">
-                <span className="text-slate-300 font-semibold">Volume Recensioni Totali:</span>
-                <span className="font-mono text-white font-bold text-sm">1.150+ recensioni</span>
-              </div>
-
-              <div className="text-xs text-slate-400">
-                <span className="text-emerald-400 font-medium">Trend Rilevato:</span> Positivo per qualità impasto e location, lamentele ricorrenti per le attese del weekend.
-              </div>
-
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(lead.companyName + ' ' + (lead.city || ''))}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:underline pt-1"
-              >
-                <span>Apri Profilo su Google Maps</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </Card>
-
-            {/* TripAdvisor Card */}
-            <Card className="bg-slate-900/90 border-emerald-900/40 p-5 space-y-3">
-              <div className="flex items-start justify-between">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full bg-emerald-400" />
-                    <h4 className="text-sm font-bold text-white">TripAdvisor</h4>
+                {ch.rating !== null && ch.reviewCount !== null && (
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-semibold">Recensioni totali:</span>
+                    <span className="font-mono text-white font-bold text-sm">{ch.reviewCount.toLocaleString('it-IT')}</span>
                   </div>
-                  <p className="text-xs text-slate-400">Piattaforma di riferimento per il turismo internazionale a Pompei</p>
-                </div>
-                <Badge variant="success" className="font-mono text-xs">★ 4.3 / 5.0</Badge>
-              </div>
+                )}
 
-              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80 flex items-center justify-between text-xs">
-                <span className="text-slate-300 font-semibold">Volume Recensioni Totali:</span>
-                <span className="font-mono text-white font-bold text-sm">230+ recensioni</span>
-              </div>
-
-              <div className="text-xs text-slate-400">
-                <span className="text-emerald-400 font-medium">Punti di Forza:</span> Cortesia del personale, eccellente pizza nel giardino agrumato.
-              </div>
-
-              <a
-                href="https://www.tripadvisor.it/Restaurant_Review-g187786-d1762914-Reviews-Todisco-Pompeii_Province_of_Naples_Campania.html"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:underline pt-1"
-              >
-                <span>Apri Scheda TripAdvisor Ufficiale</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </Card>
+                {ch.url && (
+                  <a
+                    href={ch.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs text-blue-400 hover:underline pt-1"
+                  >
+                    <span>
+                      {ch.platform === 'google_maps' && ch.rating === null ? 'Cerca su Google Maps' : `Apri scheda ${ch.label}`}
+                    </span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </Card>
+            ))}
           </div>
-
-          {/* Analisi Dettagliata Sentiment Positivo vs Negativo */}
-          {parsedSentiment && (
-            <Card className="bg-slate-900/90 border-slate-800 p-6 space-y-6">
-              <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Star className="h-5 w-5 text-amber-400" />
-                  Diagnosi Sentiment: Recensioni Positive vs Punti Critici Negativi
-                </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  Analisi semantica aggregata per individuare con esattezza cosa soddisfa i clienti e quali attriti generano insoddisfazione.
-                </p>
-              </div>
-
-              {/* Barra Percentuali */}
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs font-semibold">
-                  <span className="text-emerald-400">{parsedSentiment.positivePercentage}% Feedback Molto Positivo</span>
-                  <span className="text-slate-400">{parsedSentiment.neutralPercentage}% Neutro</span>
-                  <span className="text-rose-400">{parsedSentiment.negativePercentage}% Lamentele / Criticità</span>
-                </div>
-                <div className="w-full h-3 rounded-full bg-slate-800 flex overflow-hidden">
-                  <div style={{ width: `${parsedSentiment.positivePercentage}%` }} className="bg-emerald-500" />
-                  <div style={{ width: `${parsedSentiment.neutralPercentage}%` }} className="bg-slate-500" />
-                  <div style={{ width: `${parsedSentiment.negativePercentage}%` }} className="bg-rose-500" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Punti Positivi */}
-                <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-900/50 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs uppercase tracking-wider">
-                    <ThumbsUp className="h-4 w-4" />
-                    <span>Cosa Amano i Clienti (Punti di Forza)</span>
-                  </div>
-                  <ul className="space-y-2">
-                    {parsedSentiment.positiveHighlights.map((h: string, idx: number) => (
-                      <li key={idx} className="text-xs text-slate-200 flex items-start gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <span>{h}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Punti Negativi */}
-                <div className="p-4 rounded-xl bg-rose-950/20 border border-rose-900/50 space-y-3">
-                  <div className="flex items-center gap-2 text-rose-400 font-bold text-xs uppercase tracking-wider">
-                    <ThumbsDown className="h-4 w-4" />
-                    <span>Cosa Genera Lamentele (Punti di Debolezza)</span>
-                  </div>
-                  <ul className="space-y-2">
-                    {parsedSentiment.negativeCriticalPoints.map((c: string, idx: number) => (
-                      <li key={idx} className="text-xs text-slate-200 flex items-start gap-2">
-                        <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
-                        <span>{c}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              {/* Matrice Soluzioni Operative AI */}
-              {parsedSentiment.actionableSolutions && (
-                <div className="space-y-3 pt-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-blue-400" />
-                    Soluzioni AI Raccomandate per Risolvere i Punti Negativi
-                  </h4>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {parsedSentiment.actionableSolutions.map((sol: any, idx: number) => (
-                      <div key={idx} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
-                        <div className="text-rose-300 font-medium flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                          <span>Criticità: {sol.issue}</span>
-                        </div>
-                        <div className="text-white font-bold text-sm text-blue-300">
-                          &rarr; {sol.solution}
-                        </div>
-                        <div className="text-emerald-400 text-[11px] bg-emerald-950/40 p-2 rounded border border-emerald-900/40">
-                          <strong>Impatto:</strong> {sol.impact}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </Card>
-          )}
 
           {/* Form per registrare audit recensioni */}
           <Card className="bg-slate-900/90 border-slate-800 p-6 space-y-6">
@@ -1520,6 +1397,7 @@ export default function LeadDetailPage({
                     step="0.1"
                     min="1"
                     max="5"
+                    placeholder="es. 4,5"
                     value={reviewRating}
                     onChange={(e) => setReviewRating(e.target.value)}
                     className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white font-mono focus:border-amber-500 focus:outline-none"
@@ -1531,7 +1409,8 @@ export default function LeadDetailPage({
                   <label className="text-slate-400 font-medium">N° Recensioni Totali</label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
+                    placeholder="es. 120"
                     value={reviewCount}
                     onChange={(e) => setReviewCount(e.target.value)}
                     className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white font-mono focus:border-amber-500 focus:outline-none"
@@ -1561,12 +1440,12 @@ export default function LeadDetailPage({
             {/* Storico Recensioni Verificate */}
             <div className="space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Storico Verifiche di Reputazione ({reviewRecords.length})
+                Storico Verifiche di Reputazione ({verifiedReviewRecords.length})
               </h4>
 
-              {reviewRecords.length > 0 ? (
+              {verifiedReviewRecords.length > 0 ? (
                 <div className="space-y-2">
-                  {reviewRecords.map((rev: any) => (
+                  {verifiedReviewRecords.map((rev: any) => (
                     <div
                       key={rev.id}
                       className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 text-xs"
@@ -1577,7 +1456,9 @@ export default function LeadDetailPage({
                           <span className="font-mono text-amber-400 font-bold bg-amber-950/80 px-2 py-0.5 rounded">
                             ★ {rev.ratingValue} / 5
                           </span>
-                          <span className="text-slate-400">({rev.reviewCount} recensioni)</span>
+                          {rev.reviewCount !== null && rev.reviewCount !== undefined && (
+                            <span className="text-slate-400">({Number(rev.reviewCount).toLocaleString('it-IT')} recensioni)</span>
+                          )}
                         </div>
                         {rev.sourceUrl && (
                           <a
