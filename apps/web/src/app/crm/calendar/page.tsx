@@ -119,6 +119,273 @@ function MonthEventChip({ evt, onClick }: { evt: CalendarEvent; onClick: () => v
   );
 }
 
+const WEEK_HOUR_HEIGHT = 48; // px per hour in the week grid
+const WEEK_DEFAULT_START_HOUR = 7;
+const WEEK_DEFAULT_END_HOUR = 21;
+const WEEK_MIN_EVENT_MINUTES = 30;
+const WEEKDAY_LABELS = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+
+/** Monday 00:00 of the week containing `date` (browser time zone). */
+function startOfWeek(date: Date): Date {
+  const monday = new Date(date);
+  const day = monday.getDay();
+  monday.setDate(monday.getDate() + ((day === 0 ? -6 : 1) - day));
+  monday.setHours(0, 0, 0, 0);
+  return monday;
+}
+
+function minutesOfDay(d: Date): number {
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+interface PositionedEvent {
+  evt: CalendarEvent;
+  startMin: number;
+  endMin: number;
+  column: number;
+  columns: number;
+}
+
+/**
+ * Places the timed events of one day side by side when they overlap:
+ * each group of overlapping events shares the column width.
+ */
+function layoutDayEvents(dayEvents: CalendarEvent[]): PositionedEvent[] {
+  const items = dayEvents
+    .map((evt) => {
+      const start = new Date(evt.startTime);
+      const end = new Date(evt.endTime || evt.startTime);
+      const startMin = minutesOfDay(start);
+      // Events that end on a later day are cut at midnight.
+      let endMin = localDayKey(end) === localDayKey(start) ? minutesOfDay(end) : 24 * 60;
+      endMin = Math.max(endMin, startMin + WEEK_MIN_EVENT_MINUTES);
+      return { evt, startMin, endMin: Math.min(endMin, 24 * 60), column: 0, columns: 1 };
+    })
+    .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
+
+  const result: PositionedEvent[] = [];
+  let group: PositionedEvent[] = [];
+  let columnEnds: number[] = [];
+  let groupEnd = -1;
+  const flush = () => {
+    for (const item of group) item.columns = columnEnds.length;
+    result.push(...group);
+    group = [];
+    columnEnds = [];
+  };
+  for (const item of items) {
+    if (item.startMin >= groupEnd) flush();
+    let column = columnEnds.findIndex((end) => end <= item.startMin);
+    if (column === -1) {
+      column = columnEnds.length;
+      columnEnds.push(item.endMin);
+    } else {
+      columnEnds[column] = item.endMin;
+    }
+    item.column = column;
+    group.push(item);
+    groupEnd = Math.max(groupEnd, item.endMin);
+  }
+  flush();
+  return result;
+}
+
+function weekEventClasses(evt: CalendarEvent): string {
+  if (evt.eventType === 'google') {
+    return 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-100 border-emerald-500/30';
+  }
+  if (evt.eventType === 'appointment') {
+    return 'bg-blue-600/30 hover:bg-blue-600/45 text-blue-50 border-blue-400/50';
+  }
+  if (evt.status === 'overdue') {
+    return 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/40';
+  }
+  return 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/40';
+}
+
+/** Seven columns with an hour grid, like the week view of Google Calendar. */
+function WeekView({
+  weekStart,
+  eventsByDay,
+  onSelectEvent,
+  onSelectSlot,
+}: {
+  weekStart: Date;
+  eventsByDay: Map<string, CalendarEvent[]>;
+  onSelectEvent: (evt: CalendarEvent) => void;
+  onSelectSlot: (dayKey: string, time: string) => void;
+}) {
+  const [now, setNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const days = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) => {
+        const date = new Date(weekStart);
+        date.setDate(weekStart.getDate() + i);
+        const key = localDayKey(date);
+        const all = eventsByDay.get(key) || [];
+        return {
+          date,
+          key,
+          allDay: all.filter((e) => e.allDay),
+          timed: layoutDayEvents(all.filter((e) => !e.allDay)),
+        };
+      }),
+    [weekStart, eventsByDay]
+  );
+
+  // Office hours by default, widened when an event falls outside them.
+  const { startHour, endHour } = useMemo(() => {
+    let first = WEEK_DEFAULT_START_HOUR;
+    let last = WEEK_DEFAULT_END_HOUR;
+    for (const day of days) {
+      for (const item of day.timed) {
+        first = Math.min(first, Math.floor(item.startMin / 60));
+        last = Math.max(last, Math.ceil(item.endMin / 60));
+      }
+    }
+    return { startHour: first, endHour: Math.min(last, 24) };
+  }, [days]);
+
+  const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
+  const gridHeight = hours.length * WEEK_HOUR_HEIGHT;
+  const todayKey = localDayKey(now);
+  const hasAllDay = days.some((d) => d.allDay.length > 0);
+  const toPx = (minutes: number) => ((minutes - startHour * 60) / 60) * WEEK_HOUR_HEIGHT;
+
+  const handleColumnClick = (dayKey: string, e: React.MouseEvent<HTMLDivElement>) => {
+    const offsetY = e.clientY - e.currentTarget.getBoundingClientRect().top;
+    const minutes = startHour * 60 + Math.floor(((offsetY / WEEK_HOUR_HEIGHT) * 60) / 30) * 30;
+    const clamped = Math.min(Math.max(minutes, 0), 23 * 60 + 30);
+    const time = `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+    onSelectSlot(dayKey, time);
+  };
+
+  return (
+    <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+      {/* Day headers */}
+      <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] bg-slate-950/60 border-b border-slate-800">
+        <div />
+        {days.map((day, i) => {
+          const isToday = day.key === todayKey;
+          return (
+            <div key={day.key} className="py-2 text-center border-l border-slate-800/60">
+              <div className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-blue-400' : 'text-slate-400'}`}>
+                {WEEKDAY_LABELS[i]}
+              </div>
+              <div
+                className={`mx-auto mt-0.5 w-8 h-8 rounded-full flex items-center justify-center text-base font-semibold ${
+                  isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-200'
+                }`}
+              >
+                {day.date.getDate()}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* All-day events */}
+      {hasAllDay && (
+        <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-slate-800 bg-slate-950/30">
+          <div className="text-[10px] text-slate-500 text-right pr-2 pt-1.5">giorno</div>
+          {days.map((day) => (
+            <div key={day.key} className="p-1 space-y-0.5 border-l border-slate-800/60 min-w-0">
+              {day.allDay.map((evt) => (
+                <MonthEventChip key={evt.id} evt={evt} onClick={() => onSelectEvent(evt)} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Hour grid */}
+      <div className="max-h-[680px] overflow-y-auto">
+        <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: gridHeight }}>
+          <div className="relative">
+            {hours.map((h, i) => (
+              <div
+                key={h}
+                className="absolute right-2 -translate-y-1/2 text-[10px] font-mono text-slate-500"
+                style={{ top: i * WEEK_HOUR_HEIGHT }}
+              >
+                {i === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
+              </div>
+            ))}
+          </div>
+
+          {days.map((day) => {
+            const isToday = day.key === todayKey;
+            const nowMin = minutesOfDay(now);
+            return (
+              <div
+                key={day.key}
+                onClick={(e) => handleColumnClick(day.key, e)}
+                title="Clicca per creare un appuntamento"
+                className={`relative border-l border-slate-800/60 cursor-pointer ${isToday ? 'bg-blue-950/15' : ''}`}
+              >
+                {hours.map((h, i) => (
+                  <div
+                    key={h}
+                    className="absolute inset-x-0 border-t border-slate-800/60"
+                    style={{ top: i * WEEK_HOUR_HEIGHT }}
+                  >
+                    <div className="border-t border-dashed border-slate-800/30" style={{ marginTop: WEEK_HOUR_HEIGHT / 2 }} />
+                  </div>
+                ))}
+
+                {day.timed.map((item) => {
+                  const top = toPx(item.startMin);
+                  const height = Math.max(toPx(item.endMin) - top - 2, 18);
+                  const width = 100 / item.columns;
+                  const short = height < 36;
+                  return (
+                    <button
+                      key={item.evt.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectEvent(item.evt);
+                      }}
+                      title={`${formatEventTime(item.evt)} · ${item.evt.title}`}
+                      className={`absolute rounded-md border px-1.5 py-0.5 text-left overflow-hidden transition-colors ${weekEventClasses(item.evt)}`}
+                      style={{
+                        top: top + 1,
+                        height,
+                        left: `calc(${item.column * width}% + 2px)`,
+                        width: `calc(${width}% - 4px)`,
+                      }}
+                    >
+                      <div className={`text-[11px] leading-tight ${short ? 'truncate' : ''}`}>
+                        <span className="font-mono opacity-80 mr-1">{formatEventTime(item.evt)}</span>
+                        <span className="font-semibold">{item.evt.title}</span>
+                      </div>
+                      {!short && item.evt.targetName && (
+                        <div className="text-[10px] opacity-75 truncate">{item.evt.targetName}</div>
+                      )}
+                    </button>
+                  );
+                })}
+
+                {isToday && nowMin >= startHour * 60 && nowMin <= endHour * 60 && (
+                  <div className="absolute inset-x-0 z-10 pointer-events-none" style={{ top: toPx(nowMin) }}>
+                    <div className="relative border-t-2 border-rose-500">
+                      <span className="absolute -left-1 -top-[5px] h-2 w-2 rounded-full bg-rose-500" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface GoogleCalendarStatus {
   configured: boolean;
   connected: boolean;
@@ -232,11 +499,7 @@ export default function CalendarPage() {
       const end = new Date(year, month + 2, 10);
       return { startIso: start.toISOString(), endIso: end.toISOString() };
     } else if (viewMode === 'week') {
-      const day = currentDate.getDay();
-      const diffToMonday = (day === 0 ? -6 : 1) - day;
-      const monday = new Date(currentDate);
-      monday.setDate(currentDate.getDate() + diffToMonday);
-      monday.setHours(0, 0, 0, 0);
+      const monday = startOfWeek(currentDate);
 
       const sunday = new Date(monday);
       sunday.setDate(monday.getDate() + 6);
@@ -702,7 +965,38 @@ export default function CalendarPage() {
     return days;
   }, [currentDate]);
 
-  const monthName = currentDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  const weekStart = useMemo(() => startOfWeek(currentDate), [currentDate]);
+
+  const periodTitle = useMemo(() => {
+    if (viewMode !== 'week') return currentDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+    const end = new Date(weekStart);
+    end.setDate(weekStart.getDate() + 6);
+    const sameMonth = end.getMonth() === weekStart.getMonth();
+    const sameYear = end.getFullYear() === weekStart.getFullYear();
+    const startLabel = weekStart.toLocaleDateString('it-IT', {
+      day: 'numeric',
+      ...(sameMonth ? {} : { month: 'short' }),
+      ...(sameYear ? {} : { year: 'numeric' }),
+    });
+    const endLabel = end.toLocaleDateString('it-IT', { day: 'numeric', month: sameMonth ? 'long' : 'short', year: 'numeric' });
+    return `${startLabel} – ${endLabel}`;
+  }, [viewMode, currentDate, weekStart]);
+
+  const changeView = (mode: 'month' | 'week' | 'agenda') => {
+    // Opening the week from the current month shows this week, not the first of the month.
+    if (mode === 'week' && viewMode === 'month') {
+      const today = new Date();
+      if (today.getFullYear() === currentDate.getFullYear() && today.getMonth() === currentDate.getMonth()) {
+        setCurrentDate(today);
+      }
+    }
+    setViewMode(mode);
+  };
+
+  const openNewAppointmentAt = (dayKey: string, time: string) => {
+    setNewApptForm((prev) => ({ ...prev, startDate: dayKey, startTime: time }));
+    setIsNewApptModalOpen(true);
+  };
 
   return (
     <div className="space-y-6">
@@ -854,7 +1148,7 @@ export default function CalendarPage() {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="text-lg font-semibold text-white capitalize">{monthName}</div>
+          <div className="text-lg font-semibold text-white first-letter:uppercase">{periodTitle}</div>
         </div>
 
         {/* Filters & View Switchers */}
@@ -900,7 +1194,7 @@ export default function CalendarPage() {
           {/* View Mode */}
           <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
             <button
-              onClick={() => setViewMode('month')}
+              onClick={() => changeView('month')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 viewMode === 'month' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -908,7 +1202,15 @@ export default function CalendarPage() {
               Mese
             </button>
             <button
-              onClick={() => setViewMode('agenda')}
+              onClick={() => changeView('week')}
+              className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                viewMode === 'week' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Settimana
+            </button>
+            <button
+              onClick={() => changeView('agenda')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 viewMode === 'agenda' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
@@ -989,6 +1291,13 @@ export default function CalendarPage() {
             })}
           </div>
         </div>
+      ) : viewMode === 'week' ? (
+        <WeekView
+          weekStart={weekStart}
+          eventsByDay={eventsByDay}
+          onSelectEvent={setSelectedEvent}
+          onSelectSlot={openNewAppointmentAt}
+        />
       ) : (
         /* Agenda View */
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
