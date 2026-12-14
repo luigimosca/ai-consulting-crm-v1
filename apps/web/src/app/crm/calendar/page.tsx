@@ -53,6 +53,7 @@ interface CalendarEvent {
 }
 
 type TypeFilter = 'all' | 'appointment' | 'callback' | 'google';
+type ViewMode = 'month' | 'week' | 'day' | 'agenda';
 
 /** Calendar day of a date in the browser's time zone (YYYY-MM-DD). */
 function localDayKey(value: Date | string): string {
@@ -203,18 +204,24 @@ function formatTimeOfDay(value: string): string {
   return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 }
 
-/** Seven columns with an hour grid, like the week view of Google Calendar. */
+/** Hour grid like Google Calendar: seven columns (week) or a single wide one (day). */
 function WeekView({
   weekStart,
+  dayCount = 7,
   eventsByDay,
   onSelectEvent,
   onSelectSlot,
+  onSelectDay,
 }: {
   weekStart: Date;
+  dayCount?: 1 | 7;
   eventsByDay: Map<string, CalendarEvent[]>;
   onSelectEvent: (evt: CalendarEvent) => void;
   onSelectSlot: (dayKey: string, time: string) => void;
+  onSelectDay?: (date: Date) => void;
 }) {
+  const isDay = dayCount === 1;
+  const gridCols = isDay ? 'grid-cols-[3.5rem_minmax(0,1fr)]' : 'grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]';
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -223,7 +230,7 @@ function WeekView({
 
   const days = useMemo(
     () =>
-      Array.from({ length: 7 }, (_, i) => {
+      Array.from({ length: dayCount }, (_, i) => {
         const date = new Date(weekStart);
         date.setDate(weekStart.getDate() + i);
         const key = localDayKey(date);
@@ -235,7 +242,7 @@ function WeekView({
           timed: layoutDayEvents(all.filter((e) => !e.allDay)),
         };
       }),
-    [weekStart, eventsByDay]
+    [weekStart, eventsByDay, dayCount]
   );
 
   // Office hours by default, widened when an event falls outside them.
@@ -280,14 +287,28 @@ function WeekView({
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
       {/* Day headers */}
-      <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] bg-slate-950/60 border-b border-slate-800">
+      <div className={`grid ${gridCols} bg-slate-950/60 border-b border-slate-800`}>
         <div />
         {days.map((day, i) => {
           const isToday = day.key === todayKey;
+          const HeaderTag = onSelectDay && !isDay ? 'button' : 'div';
           return (
-            <div key={day.key} className="py-1.5 flex flex-col items-center border-l border-slate-800">
+            <HeaderTag
+              key={day.key}
+              {...(HeaderTag === 'button'
+                ? {
+                    type: 'button' as const,
+                    onClick: () => onSelectDay?.(day.date),
+                    title: 'Apri questo giorno',
+                    'aria-label': `Apri ${day.date.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}`,
+                  }
+                : {})}
+              className={`py-1.5 flex flex-col border-l border-slate-800 ${
+                HeaderTag === 'button' ? 'hover:bg-slate-800/40 transition-colors' : ''
+              } ${isDay ? 'items-start pl-3' : 'items-center'}`}
+            >
               <span className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-blue-400' : 'text-slate-400'}`}>
-                {WEEKDAY_LABELS[i]}
+                {isDay ? day.date.toLocaleDateString('it-IT', { weekday: 'long' }) : WEEKDAY_LABELS[i]}
               </span>
               <span
                 className={`mt-0.5 w-9 h-9 rounded-full flex items-center justify-center text-xl font-medium ${
@@ -296,14 +317,14 @@ function WeekView({
               >
                 {day.date.getDate()}
               </span>
-            </div>
+            </HeaderTag>
           );
         })}
       </div>
 
       {/* All-day events */}
       {hasAllDay && (
-        <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-slate-800 bg-slate-950/30">
+        <div className={`grid ${gridCols} border-b border-slate-800 bg-slate-950/30`}>
           <div className="text-[10px] text-slate-500 text-right pr-2 pt-1.5">giorno</div>
           {days.map((day) => (
             <div key={day.key} className="p-1 space-y-0.5 border-l border-slate-800/60 min-w-0">
@@ -317,7 +338,7 @@ function WeekView({
 
       {/* Hour grid */}
       <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: availableHeight }}>
-        <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: gridHeight }}>
+        <div className={`grid ${gridCols}`} style={{ height: gridHeight }}>
           <div className="relative">
             {hours.map((h, i) => (
               <div
@@ -388,7 +409,7 @@ function WeekView({
                             {item.evt.title}
                           </div>
                           <div className="shrink-0 text-[11px] leading-4 opacity-90 tabular-nums truncate">{timeRange}</div>
-                          {item.evt.targetName && height >= 72 && (
+                          {item.evt.targetName && (isDay ? height >= 54 : height >= 72) && (
                             <div className="shrink-0 text-[11px] leading-4 opacity-85 truncate">{item.evt.targetName}</div>
                           )}
                         </>
@@ -448,7 +469,11 @@ function parseAttendeeEmails(raw: string): Array<{ name: string; email: string }
 
 export default function CalendarPage() {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
-  const [viewMode, setViewMode] = useState<'month' | 'week' | 'agenda'>('month');
+  const [viewMode, setViewMode] = useState<ViewMode>('month');
+  // Sul telefono sette colonne sono strette: si parte dal giorno
+  useEffect(() => {
+    if (window.matchMedia('(max-width: 639px)').matches) setViewMode('day');
+  }, []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -533,6 +558,12 @@ export default function CalendarPage() {
       sunday.setHours(23, 59, 59, 999);
 
       return { startIso: monday.toISOString(), endIso: sunday.toISOString() };
+    } else if (viewMode === 'day') {
+      const start = new Date(currentDate);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(currentDate);
+      end.setHours(23, 59, 59, 999);
+      return { startIso: start.toISOString(), endIso: end.toISOString() };
     } else {
       // Agenda: 30 days window
       const start = new Date(currentDate);
@@ -993,6 +1024,10 @@ export default function CalendarPage() {
   }, [currentDate]);
 
   const weekStart = useMemo(() => startOfWeek(currentDate), [currentDate]);
+  const dayStart = useMemo(
+    () => new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate()),
+    [currentDate]
+  );
 
   // Month grid: rows share the height left on screen; taller cells show more events.
   const [monthGridRef, monthGridHeight] = useFillHeight<HTMLDivElement>(480);
@@ -1001,6 +1036,14 @@ export default function CalendarPage() {
   const maxEventsPerDay = Math.max(2, Math.floor((monthCellHeight - 34) / 24));
 
   const periodTitle = useMemo(() => {
+    if (viewMode === 'day') {
+      return currentDate.toLocaleDateString('it-IT', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        ...(currentDate.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+      });
+    }
     if (viewMode !== 'week') return currentDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
     const end = new Date(weekStart);
     end.setDate(weekStart.getDate() + 6);
@@ -1015,15 +1058,20 @@ export default function CalendarPage() {
     return `${startLabel} – ${endLabel}`;
   }, [viewMode, currentDate, weekStart]);
 
-  const changeView = (mode: 'month' | 'week' | 'agenda') => {
-    // Opening the week from the current month shows this week, not the first of the month.
-    if (mode === 'week' && viewMode === 'month') {
+  const changeView = (mode: ViewMode) => {
+    // Opening the week or the day from the current month shows today, not the first of the month.
+    if ((mode === 'week' || mode === 'day') && viewMode === 'month') {
       const today = new Date();
       if (today.getFullYear() === currentDate.getFullYear() && today.getMonth() === currentDate.getMonth()) {
         setCurrentDate(today);
       }
     }
     setViewMode(mode);
+  };
+
+  const openDay = (date: Date) => {
+    setCurrentDate(new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12));
+    setViewMode('day');
   };
 
   const openNewAppointmentAt = (dayKey: string, time: string) => {
@@ -1223,6 +1271,14 @@ export default function CalendarPage() {
               Mese
             </button>
             <button
+              onClick={() => changeView('day')}
+              className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                viewMode === 'day' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Giorno
+            </button>
+            <button
               onClick={() => changeView('week')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
                 viewMode === 'week' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
@@ -1284,8 +1340,12 @@ export default function CalendarPage() {
                   } ${isToday ? 'ring-2 ring-inset ring-blue-500/50 bg-blue-950/15' : ''}`}
                 >
                   <div className="flex items-center justify-between mb-1.5">
-                    <span
-                      className={`text-xs font-semibold rounded-full w-6 h-6 flex items-center justify-center ${
+                    <button
+                      type="button"
+                      onClick={() => openDay(cell.date)}
+                      title="Apri questo giorno"
+                      aria-label={`Apri ${cell.date.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })}`}
+                      className={`text-xs font-semibold rounded-full w-6 h-6 flex items-center justify-center hover:ring-1 hover:ring-blue-400 ${
                         isToday
                           ? 'bg-blue-600 text-white shadow-sm'
                           : cell.isCurrentMonth
@@ -1294,7 +1354,7 @@ export default function CalendarPage() {
                       }`}
                     >
                       {cell.date.getDate()}
-                    </span>
+                    </button>
                   </div>
 
                   {/* Day Events Stack */}
@@ -1319,6 +1379,15 @@ export default function CalendarPage() {
       ) : viewMode === 'week' ? (
         <WeekView
           weekStart={weekStart}
+          eventsByDay={eventsByDay}
+          onSelectEvent={setSelectedEvent}
+          onSelectSlot={openNewAppointmentAt}
+          onSelectDay={openDay}
+        />
+      ) : viewMode === 'day' ? (
+        <WeekView
+          weekStart={dayStart}
+          dayCount={1}
           eventsByDay={eventsByDay}
           onSelectEvent={setSelectedEvent}
           onSelectSlot={openNewAppointmentAt}
