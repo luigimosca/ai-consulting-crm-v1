@@ -66,8 +66,6 @@ function compareEvents(a: CalendarEvent, b: CalendarEvent): number {
   return new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
 }
 
-const MAX_EVENTS_PER_DAY = 3;
-
 function formatEventTime(evt: CalendarEvent): string {
   return evt.allDay
     ? 'tutto il giorno'
@@ -119,7 +117,36 @@ function MonthEventChip({ evt, onClick }: { evt: CalendarEvent; onClick: () => v
   );
 }
 
-const WEEK_HOUR_HEIGHT = 48; // px per hour in the week grid
+const WEEK_MIN_HOUR_HEIGHT = 36; // px per hour in the week grid
+const WEEK_MAX_HOUR_HEIGHT = 80;
+const CALENDAR_BOTTOM_GAP = 26; // main padding + border
+
+/**
+ * Height from the element's top to the bottom of the window, so the grid
+ * fits the screen instead of making the whole page scroll.
+ */
+function useFillHeight<T extends HTMLElement>(min: number): [(el: T | null) => void, number, T | null] {
+  // Callback ref: the grid can mount later (switching view), and the height is measured then.
+  const [element, setElement] = useState<T | null>(null);
+  const [height, setHeight] = useState(min);
+  useEffect(() => {
+    if (!element) return;
+    const update = () => {
+      const top = element.getBoundingClientRect().top + window.scrollY;
+      setHeight(Math.max(min, Math.floor(window.innerHeight - top - CALENDAR_BOTTOM_GAP)));
+    };
+    update();
+    window.addEventListener('resize', update);
+    // Notices above the grid can appear or disappear and move it.
+    const observer = new ResizeObserver(update);
+    if (element.parentElement?.parentElement) observer.observe(element.parentElement.parentElement);
+    return () => {
+      window.removeEventListener('resize', update);
+      observer.disconnect();
+    };
+  }, [element, min]);
+  return [setElement, height, element];
+}
 const WEEK_DEFAULT_START_HOUR = 7;
 const WEEK_DEFAULT_END_HOUR = 21;
 const WEEK_MIN_EVENT_MINUTES = 30;
@@ -251,15 +278,27 @@ function WeekView({
     return { startHour: first, endHour: Math.min(last, 24) };
   }, [days]);
 
+  const [scrollRef, availableHeight, scrollEl] = useFillHeight<HTMLDivElement>(360);
+  // Office hours fill the visible area; longer days scroll.
+  const hourHeight = Math.min(
+    WEEK_MAX_HOUR_HEIGHT,
+    Math.max(WEEK_MIN_HOUR_HEIGHT, Math.floor(availableHeight / (WEEK_DEFAULT_END_HOUR - WEEK_DEFAULT_START_HOUR)))
+  );
+
+  // Days that start earlier than office hours open scrolled to 7:00.
+  useEffect(() => {
+    if (scrollEl) scrollEl.scrollTop = Math.max(0, WEEK_DEFAULT_START_HOUR - startHour) * hourHeight;
+  }, [weekStart, startHour, hourHeight, scrollEl]);
+
   const hours = Array.from({ length: endHour - startHour }, (_, i) => startHour + i);
-  const gridHeight = hours.length * WEEK_HOUR_HEIGHT;
+  const gridHeight = hours.length * hourHeight;
   const todayKey = localDayKey(now);
   const hasAllDay = days.some((d) => d.allDay.length > 0);
-  const toPx = (minutes: number) => ((minutes - startHour * 60) / 60) * WEEK_HOUR_HEIGHT;
+  const toPx = (minutes: number) => ((minutes - startHour * 60) / 60) * hourHeight;
 
   const handleColumnClick = (dayKey: string, e: React.MouseEvent<HTMLDivElement>) => {
     const offsetY = e.clientY - e.currentTarget.getBoundingClientRect().top;
-    const minutes = startHour * 60 + Math.floor(((offsetY / WEEK_HOUR_HEIGHT) * 60) / 30) * 30;
+    const minutes = startHour * 60 + Math.floor(((offsetY / hourHeight) * 60) / 30) * 30;
     const clamped = Math.min(Math.max(minutes, 0), 23 * 60 + 30);
     const time = `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
     onSelectSlot(dayKey, time);
@@ -273,17 +312,17 @@ function WeekView({
         {days.map((day, i) => {
           const isToday = day.key === todayKey;
           return (
-            <div key={day.key} className="py-2 text-center border-l border-slate-800/60">
-              <div className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-blue-400' : 'text-slate-400'}`}>
+            <div key={day.key} className="py-1.5 flex items-center justify-center gap-2 border-l border-slate-800/60">
+              <span className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-blue-400' : 'text-slate-400'}`}>
                 {WEEKDAY_LABELS[i]}
-              </div>
-              <div
-                className={`mx-auto mt-0.5 w-8 h-8 rounded-full flex items-center justify-center text-base font-semibold ${
+              </span>
+              <span
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold ${
                   isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-200'
                 }`}
               >
                 {day.date.getDate()}
-              </div>
+              </span>
             </div>
           );
         })}
@@ -304,14 +343,14 @@ function WeekView({
       )}
 
       {/* Hour grid */}
-      <div className="max-h-[680px] overflow-y-auto">
+      <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: availableHeight }}>
         <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: gridHeight }}>
           <div className="relative">
             {hours.map((h, i) => (
               <div
                 key={h}
                 className="absolute right-2 -translate-y-1/2 text-[10px] font-mono text-slate-500"
-                style={{ top: i * WEEK_HOUR_HEIGHT }}
+                style={{ top: i * hourHeight }}
               >
                 {i === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
               </div>
@@ -332,9 +371,9 @@ function WeekView({
                   <div
                     key={h}
                     className="absolute inset-x-0 border-t border-slate-800/60"
-                    style={{ top: i * WEEK_HOUR_HEIGHT }}
+                    style={{ top: i * hourHeight }}
                   >
-                    <div className="border-t border-dashed border-slate-800/30" style={{ marginTop: WEEK_HOUR_HEIGHT / 2 }} />
+                    <div className="border-t border-dashed border-slate-800/30" style={{ marginTop: hourHeight / 2 }} />
                   </div>
                 ))}
 
@@ -967,6 +1006,12 @@ export default function CalendarPage() {
 
   const weekStart = useMemo(() => startOfWeek(currentDate), [currentDate]);
 
+  // Month grid: rows share the height left on screen; taller cells show more events.
+  const [monthGridRef, monthGridHeight] = useFillHeight<HTMLDivElement>(480);
+  const monthRows = Math.max(1, Math.ceil(monthDays.length / 7));
+  const monthCellHeight = Math.max(96, Math.floor(monthGridHeight / monthRows));
+  const maxEventsPerDay = Math.max(2, Math.floor((monthCellHeight - 34) / 24));
+
   const periodTitle = useMemo(() => {
     if (viewMode !== 'week') return currentDate.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
     const end = new Date(weekStart);
@@ -999,7 +1044,7 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* Toast notification */}
       {actionSuccessMessage && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-xl shadow-emerald-950/40 border border-emerald-500 animate-in fade-in slide-in-from-bottom-3">
@@ -1029,101 +1074,89 @@ export default function CalendarPage() {
         </div>
       )}
 
-      {/* Header & Quick Action Buttons */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-sm">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-              <CalendarIcon className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">Calendario & Attività Commerciali</h1>
-              <p className="text-sm text-slate-400">
-                Pianifica appuntamenti, video call, richiamate e traccia le interazioni con lead e clienti.
-              </p>
-            </div>
+      {/* Header: title, counters for the period and actions on one row */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
+          <h1 className="flex items-center gap-2 text-xl font-bold text-white tracking-tight">
+            <CalendarIcon className="h-5 w-5 text-blue-400" />
+            Calendario & Chiamate
+          </h1>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-blue-500/10 text-blue-300 border border-blue-500/20"
+              title="Appuntamenti nel periodo mostrato"
+            >
+              <Video className="h-3.5 w-3.5" />
+              <strong className="font-semibold text-blue-100">{stats.totalAppts}</strong>
+              {stats.totalAppts === 1 ? 'appuntamento' : 'appuntamenti'}
+            </span>
+            <span
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20"
+              title="Richiamate da fare nel periodo mostrato"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              <strong className="font-semibold text-amber-100">{stats.pendingCallbacks}</strong>
+              {stats.pendingCallbacks === 1 ? 'richiamata in sospeso' : 'richiamate in sospeso'}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border ${
+                stats.overdueCallbacks > 0
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                  : 'bg-slate-800/60 text-slate-400 border-slate-700/60'
+              }`}
+              title="Richiamate scadute nel periodo mostrato"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+              <strong className="font-semibold">{stats.overdueCallbacks}</strong>
+              {stats.overdueCallbacks === 1 ? 'scaduta' : 'scadute'}
+            </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={handleOpenSyncModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/50 text-sm font-medium transition-all shadow-sm"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/50 text-xs font-medium transition-all"
             title="Collega il tuo Google Calendar o usa il link iCal per Apple Calendar e Outlook"
           >
             {googleStatus?.connected ? (
               <>
-                <Check className="h-4 w-4 text-emerald-400" />
-                <span>Google Calendar collegato</span>
+                <Check className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Google collegato</span>
               </>
             ) : (
               <>
-                <Link2 className="h-4 w-4 text-indigo-400" />
+                <Link2 className="h-3.5 w-3.5 text-indigo-400" />
                 <span>Collega Google Calendar</span>
               </>
             )}
           </button>
           <button
             onClick={() => setIsLogCallModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all"
           >
-            <Phone className="h-4 w-4 text-emerald-400" />
-            <span>Registra Chiamata</span>
+            <Phone className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Registra chiamata</span>
           </button>
           <button
             onClick={() => setIsNewCallbackModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-sm font-medium transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition-all"
           >
-            <RotateCcw className="h-4 w-4 text-amber-400" />
-            <span>Nuova Richiamata</span>
+            <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+            <span>Nuova richiamata</span>
           </button>
           <button
             onClick={() => setIsNewApptModalOpen(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium shadow-md shadow-blue-600/25 transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition-all"
           >
-            <Plus className="h-4 w-4" />
-            <span>Nuovo Appuntamento</span>
+            <Plus className="h-3.5 w-3.5" />
+            <span>Nuovo appuntamento</span>
           </button>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-slate-900/70 border border-slate-800 p-4 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-400 font-medium uppercase tracking-wider">Appuntamenti Periodo</div>
-            <div className="text-2xl font-bold text-white mt-1">{stats.totalAppts}</div>
-          </div>
-          <div className="p-3 bg-blue-500/10 text-blue-400 rounded-xl">
-            <Video className="h-5 w-5" />
-          </div>
-        </div>
-
-        <div className="bg-slate-900/70 border border-slate-800 p-4 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-400 font-medium uppercase tracking-wider">Richiamate In Sospeso</div>
-            <div className="text-2xl font-bold text-amber-400 mt-1">{stats.pendingCallbacks}</div>
-          </div>
-          <div className="p-3 bg-amber-500/10 text-amber-400 rounded-xl">
-            <Clock className="h-5 w-5" />
-          </div>
-        </div>
-
-        <div className="bg-slate-900/70 border border-slate-800 p-4 rounded-xl flex items-center justify-between">
-          <div>
-            <div className="text-xs text-slate-400 font-medium uppercase tracking-wider">Richiamate Scadute</div>
-            <div className={`text-2xl font-bold mt-1 ${stats.overdueCallbacks > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
-              {stats.overdueCallbacks}
-            </div>
-          </div>
-          <div className={`p-3 rounded-xl ${stats.overdueCallbacks > 0 ? 'bg-rose-500/15 text-rose-400' : 'bg-slate-800 text-slate-400'}`}>
-            <AlertTriangle className="h-5 w-5" />
-          </div>
         </div>
       </div>
 
       {/* Toolbar: Navigation & View Selectors */}
-      <div className="bg-slate-900/90 border border-slate-800 p-4 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-slate-900/90 border border-slate-800 px-3 py-2 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-2">
         {/* Navigation Controls */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
@@ -1148,7 +1181,7 @@ export default function CalendarPage() {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="text-lg font-semibold text-white first-letter:uppercase">{periodTitle}</div>
+          <div className="text-base font-semibold text-white first-letter:uppercase">{periodTitle}</div>
         </div>
 
         {/* Filters & View Switchers */}
@@ -1225,7 +1258,7 @@ export default function CalendarPage() {
       {viewMode === 'month' ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
           {/* Day of Week Headers */}
-          <div className="grid grid-cols-7 bg-slate-950/60 border-b border-slate-800 text-center py-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <div className="grid grid-cols-7 bg-slate-950/60 border-b border-slate-800 text-center py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <div>Lun</div>
             <div>Mar</div>
             <div>Mer</div>
@@ -1236,7 +1269,11 @@ export default function CalendarPage() {
           </div>
 
           {/* Month Day Grid */}
-          <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-slate-800/60">
+          <div
+            ref={monthGridRef}
+            className="grid grid-cols-7 divide-x divide-y divide-slate-800/60"
+            style={{ gridTemplateRows: `repeat(${monthRows}, ${monthCellHeight}px)` }}
+          >
             {monthDays.map((cell, idx) => {
               const dayKey = localDayKey(cell.date);
               const isToday = localDayKey(new Date()) === dayKey;
@@ -1248,13 +1285,13 @@ export default function CalendarPage() {
                 ...dayEvents.filter((e) => e.eventType === 'google'),
               ];
               const shown =
-                ordered.length > MAX_EVENTS_PER_DAY ? ordered.slice(0, MAX_EVENTS_PER_DAY - 1) : ordered;
+                ordered.length > maxEventsPerDay ? ordered.slice(0, maxEventsPerDay - 1) : ordered;
               const hiddenCount = ordered.length - shown.length;
 
               return (
                 <div
                   key={idx}
-                  className={`min-h-[120px] p-2 flex flex-col transition-colors ${
+                  className={`min-h-0 overflow-hidden p-1.5 flex flex-col transition-colors ${
                     cell.isCurrentMonth ? 'bg-slate-900/50 hover:bg-slate-800/30' : 'bg-slate-950/40 text-slate-600'
                   } ${isToday ? 'ring-2 ring-inset ring-blue-500/50 bg-blue-950/15' : ''}`}
                 >

@@ -15,8 +15,8 @@ export default async function CrmLayout({
       <Sidebar user={user} />
 
       {/* Main Content Area */}
-      <main className="flex-1 p-3.5 sm:p-6 lg:p-8 overflow-y-auto w-full max-w-full pb-24 md:pb-8">
-        <div className="max-w-7xl mx-auto w-full">
+      <main className="flex-1 p-3.5 sm:p-5 lg:p-6 overflow-y-auto w-full max-w-full pb-24 md:pb-6">
+        <div className="max-w-[1680px] mx-auto w-full">
           {children}
         </div>
       </main>
