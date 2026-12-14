@@ -24,7 +24,8 @@ import {
   Settings,
   Megaphone,
   Calendar,
-  Share2
+  Share2,
+  BookUser
 } from 'lucide-react';
 import { cn, APP_VERSION } from '@/lib/utils';
 
@@ -43,6 +44,12 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
   ];
 
   const anagraficheNav = [
+    {
+      label: 'Rubrica',
+      href: '/crm/contacts',
+      icon: BookUser,
+      active: pathname.startsWith('/crm/contacts'),
+    },
     {
       label: 'Prospect & Pipeline',
       href: '/crm/leads',
@@ -149,10 +156,11 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       active: pathname === '/crm',
     },
     {
-      label: 'Anagrafiche',
-      href: '/crm/companies',
-      icon: Building2,
-      active: pathname.startsWith('/crm/companies') || pathname.startsWith('/crm/leads'),
+      // Sul telefono la rubrica è il punto di partenza: da lì si apre ogni scheda
+      label: 'Rubrica',
+      href: '/crm/contacts',
+      icon: BookUser,
+      active: pathname.startsWith('/crm/contacts') || pathname.startsWith('/crm/companies') || pathname.startsWith('/crm/leads'),
     },
     {
       label: 'Progetti',

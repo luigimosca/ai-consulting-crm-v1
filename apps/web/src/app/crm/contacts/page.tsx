@@ -1,0 +1,332 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { BookUser, ChevronRight, Loader2, Mail, MessageCircle, Phone, Search, Sparkles, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { CallLink, CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
+
+type Kind = 'prospect' | 'partner' | 'cliente';
+type Filter = 'tutti' | Kind | 'senza_telefono';
+
+interface Contact {
+  id: string;
+  name: string;
+  company: string | null;
+  role: string | null;
+  phone: string | null;
+  email: string | null;
+  city: string | null;
+  kind: Kind;
+  status: string | null;
+  href: string;
+  leadId: string | null;
+  companyId: string | null;
+  fromEnrichment: boolean;
+  inGoogle: boolean;
+}
+
+const KIND_LABEL: Record<Kind, string> = { prospect: 'Prospect', partner: 'Partner', cliente: 'Cliente' };
+const KIND_CLASS: Record<Kind, string> = {
+  prospect: 'bg-blue-500/15 text-blue-200 border-blue-500/30',
+  partner: 'bg-violet-500/15 text-violet-200 border-violet-500/30',
+  cliente: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
+};
+const STATUS_LABEL: Record<string, string> = {
+  nuovo: 'nuovo',
+  arricchito: 'nuovo',
+  in_contatto: 'contattato',
+  qualificato: 'qualificato',
+  proposta: 'preventivo inviato',
+  perso: 'perso',
+};
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
+
+function letterOf(name: string): string {
+  const c = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .charAt(0)
+    .toUpperCase();
+  return c >= 'A' && c <= 'Z' ? c : '#';
+}
+
+function waNumber(phone: string): string {
+  const d = phone.replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) return d.slice(1);
+  if (d.startsWith('00')) return d.slice(2);
+  if (d.startsWith('39') && d.length >= 11) return d;
+  return `39${d}`;
+}
+
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter((w) => /[A-Za-zÀ-ÿ0-9]/.test(w))
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
+}
+
+export default function RubricaPage() {
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('tutti');
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await fetch(`/api/contacts?t=${Date.now()}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Impossibile caricare la rubrica');
+      setContacts(data.contacts || []);
+      setError(null);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const onLogged = () => load(true);
+    window.addEventListener(CALL_LOGGED_EVENT, onLogged);
+    return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
+  }, [load]);
+
+  const searched = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return contacts;
+    const digits = q.replace(/\D/g, '');
+    return contacts.filter(
+      (c) =>
+        [c.name, c.company, c.role, c.email, c.city].some((v) => v && v.toLowerCase().includes(q)) ||
+        (digits.length >= 3 && c.phone && c.phone.replace(/\D/g, '').includes(digits))
+    );
+  }, [contacts, query]);
+
+  const counts: Record<Filter, number> = useMemo(
+    () => ({
+      tutti: searched.length,
+      prospect: searched.filter((c) => c.kind === 'prospect').length,
+      partner: searched.filter((c) => c.kind === 'partner').length,
+      cliente: searched.filter((c) => c.kind === 'cliente').length,
+      senza_telefono: searched.filter((c) => !c.phone).length,
+    }),
+    [searched]
+  );
+
+  const visible = useMemo(() => {
+    if (filter === 'tutti') return searched;
+    if (filter === 'senza_telefono') return searched.filter((c) => !c.phone);
+    return searched.filter((c) => c.kind === filter);
+  }, [searched, filter]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Contact[]>();
+    for (const c of visible) {
+      const l = letterOf(c.name);
+      if (!map.has(l)) map.set(l, []);
+      map.get(l)!.push(c);
+    }
+    return LETTERS.filter((l) => map.has(l)).map((l) => ({ letter: l, items: map.get(l)! }));
+  }, [visible]);
+
+  const presentLetters = new Set(groups.map((g) => g.letter));
+  const jumpTo = (letter: string) => sectionRefs.current[letter]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const chips: Array<{ key: Filter; label: string }> = [
+    { key: 'tutti', label: 'Tutti' },
+    { key: 'prospect', label: 'Prospect' },
+    { key: 'partner', label: 'Partner' },
+    { key: 'cliente', label: 'Clienti' },
+    { key: 'senza_telefono', label: 'Senza telefono' },
+  ];
+
+  return (
+    <div className="space-y-4 pb-16">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="flex items-center gap-2 text-2xl font-bold text-white">
+          <BookUser className="h-6 w-6 text-blue-400" /> Rubrica
+        </h1>
+        {!loading && (
+          <span className="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-sm text-slate-300">
+            {contacts.length} {contacts.length === 1 ? 'contatto' : 'contatti'}
+          </span>
+        )}
+      </div>
+
+      <div className="sticky top-0 z-20 -mx-1 space-y-2 bg-[#070a12]/95 px-1 pb-2 pt-1 backdrop-blur">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cerca nome, azienda, telefono, email…"
+            aria-label="Cerca nella rubrica"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Cancella ricerca"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {chips.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => setFilter(c.key)}
+              className={cn(
+                'shrink-0 rounded-full border px-3 py-1.5 text-sm',
+                filter === c.key ? 'border-blue-500 bg-blue-500/20 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
+              )}
+            >
+              {c.label} <span className="tabular-nums text-slate-400">({counts[c.key]})</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-700 bg-rose-950/60 px-4 py-3 text-sm text-rose-100">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center gap-2 py-16 text-slate-300">
+          <Loader2 className="h-5 w-5 animate-spin" /> Caricamento rubrica…
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-300">
+          {query ? `Nessun contatto trovato per “${query}”.` : 'Nessun contatto in questa vista.'}
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <div className="min-w-0 flex-1 space-y-4">
+            {groups.map((g) => (
+              <section
+                key={g.letter}
+                ref={(el) => {
+                  sectionRefs.current[g.letter] = el;
+                }}
+                className="scroll-mt-28"
+                aria-label={`Lettera ${g.letter}`}
+              >
+                <h2 className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{g.letter}</h2>
+                <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
+                  {g.items.map((c) => (
+                    <ContactRow key={c.id} c={c} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+
+          {/* Lettere A–Z per saltare, come nella rubrica del telefono */}
+          {groups.length > 1 && (
+            <nav aria-label="Vai alla lettera" className="sticky top-28 flex h-fit flex-col items-center">
+              {LETTERS.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  disabled={!presentLetters.has(l)}
+                  onClick={() => jumpTo(l)}
+                  className={cn(
+                    'w-6 py-px text-[11px] font-semibold leading-4',
+                    presentLetters.has(l) ? 'text-blue-300 hover:text-white' : 'text-slate-700'
+                  )}
+                >
+                  {l}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ContactRow({ c }: { c: Contact }) {
+  const sub = [c.role, c.company].filter(Boolean).join(' · ');
+  const btn =
+    'inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white';
+  return (
+    <li className="flex items-center gap-3 px-3 py-2.5">
+      <Link href={c.href} className="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          aria-hidden
+          className={cn(
+            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
+            c.kind === 'partner' ? 'bg-violet-600/30 text-violet-100' : c.kind === 'cliente' ? 'bg-emerald-600/30 text-emerald-100' : 'bg-blue-600/30 text-blue-100'
+          )}
+        >
+          {initials(c.name) || '?'}
+        </span>
+        <span className="min-w-0">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium text-slate-50">{c.name}</span>
+            {c.inGoogle && (
+              <span title="Già nella tua rubrica Google" className="shrink-0 rounded bg-slate-800 px-1 text-[10px] font-semibold text-slate-300">
+                G
+              </span>
+            )}
+            {c.fromEnrichment && <Sparkles aria-label="Trovato dall'AI" className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+          </span>
+          {sub && <span className="block truncate text-xs text-slate-300">{sub}</span>}
+          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className={cn('rounded-full border px-1.5', KIND_CLASS[c.kind])}>{KIND_LABEL[c.kind]}</span>
+            {c.kind === 'prospect' && c.status && STATUS_LABEL[c.status] && (
+              <span className="text-slate-400">{STATUS_LABEL[c.status]}</span>
+            )}
+            {c.city && <span className="truncate text-slate-500">{c.city}</span>}
+          </span>
+        </span>
+      </Link>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        {c.phone ? (
+          <CallLink
+            phone={c.phone}
+            leadId={c.leadId}
+            companyId={c.companyId}
+            name={c.company ? `${c.name} · ${c.company}` : c.name}
+            className={cn(btn, 'border-blue-600/60 text-blue-200')}
+          >
+            <Phone className="h-4 w-4" />
+            <span className="sr-only">Chiama {c.name}</span>
+          </CallLink>
+        ) : null}
+        {c.phone && (
+          <a href={`https://wa.me/${waNumber(c.phone)}`} target="_blank" rel="noreferrer" className={btn}>
+            <MessageCircle className="h-4 w-4 text-green-400" />
+            <span className="sr-only">WhatsApp a {c.name}</span>
+          </a>
+        )}
+        {c.email && (
+          <a href={`mailto:${c.email}`} className={cn(btn, 'hidden sm:inline-flex')}>
+            <Mail className="h-4 w-4" />
+            <span className="sr-only">Email a {c.name}</span>
+          </a>
+        )}
+        <Link href={c.href} className="hidden text-slate-500 hover:text-white sm:block" aria-label={`Apri scheda di ${c.name}`}>
+          <ChevronRight className="h-4 w-4" />
+        </Link>
+      </div>
+    </li>
+  );
+}
