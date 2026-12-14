@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, companies, projects, orders, quotes, users } from '@ai-crm/db';
+import { db, companies, projects, orders, quotes, users, leads } from '@ai-crm/db';
 import { eq, desc, like } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
@@ -53,6 +53,32 @@ export async function GET(request: Request) {
       quotesCount: quoteCounts.get(c.id) || 0,
     }));
 
+    // Aziende create in automatico insieme a un prospect ancora aperto, senza nulla collegato:
+    // nella lista Clienti non servono (il prospect è già nella pipeline).
+    let hiddenProspects = 0;
+    if (searchParams.get('clientsOnly') === '1') {
+      const openLeadNames = new Set(
+        db
+          .select({ name: leads.companyName, status: leads.status })
+          .from(leads)
+          .all()
+          .filter((l) => l.status !== 'convertito')
+          .map((l) => l.name.trim().toLowerCase())
+      );
+      const before = results.length;
+      results = results.filter(
+        (c) =>
+          !(
+            openLeadNames.has(c.name.trim().toLowerCase()) &&
+            !c.vatId &&
+            c.projectsCount === 0 &&
+            c.ordersCount === 0 &&
+            c.quotesCount === 0
+          )
+      );
+      hiddenProspects = before - results.length;
+    }
+
     if (sector && sector !== 'all') {
       results = results.filter((c) => c.sector === sector);
     }
@@ -73,7 +99,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, companies: results });
+    return NextResponse.json({ success: true, companies: results, hiddenProspects });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });

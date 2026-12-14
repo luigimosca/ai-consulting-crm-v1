@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Users, Check, Loader2 } from 'lucide-react';
 import { addDays, formatDayShort, isOpenStage, nextStepState, romeToday, type PipelineLead } from '@/components/crm/LeadPipeline';
 import { cn } from '@/lib/utils';
+import { CallLink } from '@/components/crm/CallTracker';
 
 /**
  * Prospect da ricontattare (scaduti, oggi e nei prossimi 7 giorni), mostrati nella pagina Attività.
@@ -107,9 +108,9 @@ export function LeadFollowUps({ onError }: { onError?: (msg: string) => void }) 
                   {l.contactName && <span className="text-xs text-slate-400"> ({l.contactName})</span>}
                 </Link>
                 {l.phone && (
-                  <a href={`tel:${l.phone.replace(/\s+/g, '')}`} className="text-xs text-slate-300 hover:text-white">
+                  <CallLink phone={l.phone} leadId={l.id} name={l.companyName} className="text-xs text-slate-300 hover:text-white">
                     {l.phone}
-                  </a>
+                  </CallLink>
                 )}
                 <span
                   className={cn(

@@ -48,6 +48,8 @@ const SECTOR_OPTIONS = [
 
 export default function CompaniesListPage() {
   const [companiesList, setCompaniesList] = useState<any[]>([]);
+  const [showProspects, setShowProspects] = useState(false);
+  const [hiddenProspects, setHiddenProspects] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [sectorFilter, setSectorFilter] = useState('all');
@@ -105,6 +107,7 @@ export default function CompaniesListPage() {
     setIsLoading(true);
     try {
       let url = `/api/companies?t=${Date.now()}`;
+      if (!showProspects) url += '&clientsOnly=1';
       if (sectorFilter !== 'all') url += `&sector=${sectorFilter}`;
       if (searchQuery) url += `&q=${encodeURIComponent(searchQuery)}`;
 
@@ -112,6 +115,7 @@ export default function CompaniesListPage() {
       if (res.ok) {
         const data = await res.json();
         setCompaniesList(data.companies || []);
+        setHiddenProspects(data.hiddenProspects || 0);
       }
     } catch (err) {
       console.error('Failed to load companies:', err);
@@ -122,7 +126,7 @@ export default function CompaniesListPage() {
 
   useEffect(() => {
     fetchCompanies();
-  }, [sectorFilter]);
+  }, [sectorFilter, showProspects]);
 
   // Live duplicate check on manual form
   useEffect(() => {
@@ -350,6 +354,20 @@ export default function CompaniesListPage() {
           <p className="text-sm text-slate-400 mt-1">
             Gestione centralizzata dell&apos;anagrafica clienti con ricerca dati pubblici (OpenStreetMap, siti ufficiali, INI-PEC) e inserimento manuale.
           </p>
+          {(hiddenProspects > 0 || showProspects) && (
+            <p className="mt-2 text-xs text-slate-400">
+              {showProspects
+                ? 'Stai vedendo anche le aziende che sono ancora solo prospect.'
+                : `${hiddenProspects} ${hiddenProspects === 1 ? 'azienda è' : 'aziende sono'} ancora solo prospect e ${hiddenProspects === 1 ? 'è nascosta' : 'sono nascoste'}: le trovi in Prospect & Pipeline.`}{' '}
+              <button
+                type="button"
+                onClick={() => setShowProspects((v) => !v)}
+                className="font-medium text-blue-400 underline-offset-2 hover:underline"
+              >
+                {showProspects ? 'Mostra solo i clienti' : 'Mostra anche queste'}
+              </button>
+            </p>
+          )}
         </div>
 
         <Button

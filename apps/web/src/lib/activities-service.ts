@@ -195,6 +195,23 @@ export async function logCall(
 
   db.insert(crmCalls).values(newCall).run();
 
+  // La chiamata conta come contatto: aggiorna il prospect (e lo porta in "Contattato" se era nuovo)
+  if (newCall.leadId) {
+    try {
+      const lead = db.select({ status: leads.status }).from(leads).where(eq(leads.id, newCall.leadId)).get();
+      if (lead) {
+        db.update(leads)
+          .set({
+            lastContactAt: calledAt,
+            ...(lead.status === 'nuovo' || lead.status === 'arricchito' ? { status: 'in_contatto' as const } : {}),
+            updatedAt: now,
+          })
+          .where(eq(leads.id, newCall.leadId))
+          .run();
+      }
+    } catch {}
+  }
+
   await logActivity({
     entityType: 'crm_call',
     entityId: callId,

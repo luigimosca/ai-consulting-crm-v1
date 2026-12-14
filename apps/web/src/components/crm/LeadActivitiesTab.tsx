@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { CALL_LOGGED_EVENT, callOutcomeLabel } from '@/components/crm/CallTracker';
 import {
   Phone,
   PhoneCall,
@@ -101,6 +102,16 @@ export function LeadActivitiesTab({
 
   useEffect(() => {
     fetchData();
+  }, [leadId, companyId]);
+
+  // Chiamate registrate dal riepilogo dopo "Chiama"
+  useEffect(() => {
+    const onLogged = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      if ((leadId && d.leadId === leadId) || (companyId && d.companyId === companyId)) fetchData();
+    };
+    window.addEventListener(CALL_LOGGED_EVENT, onLogged);
+    return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
   }, [leadId, companyId]);
 
   // Log Call submit
@@ -316,7 +327,7 @@ export function LeadActivitiesTab({
                           Chiamata {item.direction === 'inbound' ? 'Entrante' : 'Uscente'}
                         </span>
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-emerald-500/20">
-                          {item.callOutcome}
+                          {callOutcomeLabel(item.callOutcome)}
                         </span>
                         {item.durationSeconds > 0 && (
                           <span className="text-[11px] text-slate-400 font-mono">

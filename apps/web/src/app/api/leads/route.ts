@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
-import { db, leads, companies, demoRequests, websiteAnalysis, decisionMakers, quotes, users } from '@ai-crm/db';
+import { db, leads, demoRequests, websiteAnalysis, decisionMakers, quotes, users } from '@ai-crm/db';
 import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
@@ -236,21 +236,8 @@ export async function POST(request: Request) {
     db.insert(leads).values(newLead).run();
     if (newLead.nextActionDate) syncLeadNextStepCallback(newLeadId, auth.userId);
 
-    // Also create company record
-    const newCompanyId = `comp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    db.insert(companies).values({
-      id: newCompanyId,
-      name: companyName,
-      sector,
-      address: address || null,
-      city: city || null,
-      phone: phone || null,
-      email: email || null,
-      website: website || null,
-      techStackJson: null,
-      createdAt: now,
-      updatedAt: now,
-    }).run();
+    // Il cliente (azienda) nasce solo con "Converti in azienda" o all'accettazione di un preventivo,
+    // così Prospect e Clienti non si duplicano.
 
     return NextResponse.json({ success: true, lead: newLead }, { status: 201 });
   } catch (error) {

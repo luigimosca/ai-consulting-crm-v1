@@ -19,6 +19,7 @@ import {
 import { formatCentsToCurrency, parseInputToCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { Plus, Search, KanbanSquare, List, MapPin, X, Loader2 } from 'lucide-react';
+import { CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 
 type Filter = 'aperti' | 'da_ricontattare' | 'senza_passo' | 'fermi' | 'miei';
 type View = 'pipeline' | 'elenco';
@@ -89,6 +90,13 @@ export default function LeadsPage() {
       setIsLoading(false);
     }
   }, []);
+
+  // Dopo una chiamata registrata la bacheca si aggiorna da sola
+  useEffect(() => {
+    const onLogged = () => fetchLeads(true);
+    window.addEventListener(CALL_LOGGED_EVENT, onLogged);
+    return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
+  }, [fetchLeads]);
 
   useEffect(() => {
     fetchLeads();

@@ -38,6 +38,7 @@ import { ProjectAccessesTab } from '@/components/crm/ProjectAccessesTab';
 import { MarketingCampaignsTab } from '@/components/crm/MarketingCampaignsTab';
 import { LeadActivitiesTab } from '@/components/crm/LeadActivitiesTab';
 import { PhoneCall } from 'lucide-react';
+import { CallLink } from '@/components/crm/CallTracker';
 
 const SECTOR_OPTIONS = [
   { value: 'horeca_ristoranti', label: 'Ristoranti & Horeca' },
@@ -459,9 +460,9 @@ export default function CompanyDetailPage({
                   <Phone className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
                   <div>
                     <span className="text-slate-500 block text-[11px]">Telefono</span>
-                    <a href={`tel:${company.phone}`} className="text-slate-200 hover:underline font-mono mt-0.5 block">
+                    <CallLink phone={company.phone} companyId={company.id} name={company.name} className="text-slate-200 hover:underline font-mono mt-0.5 block">
                       {company.phone}
-                    </a>
+                    </CallLink>
                   </div>
                 </div>
               )}

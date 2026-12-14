@@ -17,6 +17,7 @@ import {
   type PipelineStageKey,
 } from '@/components/crm/LeadPipeline';
 import { formatCentsToCurrency, parseInputToCents } from '@/lib/money';
+import { CallLink } from '@/components/crm/CallTracker';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -176,9 +177,9 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
           )}
           <div className="flex flex-wrap gap-2">
             {phone && (
-              <a href={`tel:${phone}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">
+              <CallLink phone={phone} leadId={lead.id} name={lead.companyName} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">
                 <Phone className="h-4 w-4 text-emerald-400" /> Chiama
-              </a>
+              </CallLink>
             )}
             {waPhone && (
               <a

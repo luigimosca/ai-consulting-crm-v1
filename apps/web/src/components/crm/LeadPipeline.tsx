@@ -6,6 +6,7 @@ import { CalendarClock, Phone, Mail, FileText, AlertTriangle, ChevronDown } from
 import { Dialog } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { formatCentsToCurrency } from '@/lib/money';
+import { CallLink } from '@/components/crm/CallTracker';
 
 /* ------------------------------------------------------------------ */
 /* Fasi della pipeline                                                 */
@@ -469,13 +470,15 @@ function LeadCard({
       {(lead.phone || lead.email) && open && (
         <div className="mt-2 flex gap-1.5 opacity-80 group-hover:opacity-100">
           {lead.phone && (
-            <a
-              href={`tel:${lead.phone.replace(/\s+/g, '')}`}
-              onClick={(e) => e.stopPropagation()}
+            <CallLink
+              phone={lead.phone}
+              leadId={lead.id}
+              name={lead.companyName}
+              stopPropagation
               className="inline-flex items-center gap-1 rounded-md border border-slate-700 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-800"
             >
               <Phone className="h-3 w-3" /> Chiama
-            </a>
+            </CallLink>
           )}
           {lead.email && (
             <a

@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Dialog } from '@/components/ui/Dialog';
 import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
+import { CallLink } from '@/components/crm/CallTracker';
 import { 
   Search, 
   ExternalLink, 
@@ -526,10 +527,10 @@ export function LeadTable({ leads, onRefresh }: LeadTableProps) {
                   {(lead.phone || lead.email) && (
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-1 border-t border-slate-800/60">
                       {lead.phone && (
-                        <a href={`tel:${lead.phone}`} className="flex items-center gap-1 text-slate-300 hover:text-white">
+                        <CallLink phone={lead.phone} leadId={lead.id} name={lead.companyName} className="flex items-center gap-1 text-slate-300 hover:text-white">
                           <Phone className="h-3 w-3 text-emerald-400 shrink-0" />
                           <span>{lead.phone}</span>
-                        </a>
+                        </CallLink>
                       )}
                       {lead.email && (
                         <a href={`mailto:${lead.email}`} className="flex items-center gap-1 text-slate-300 hover:text-white truncate max-w-[170px]">

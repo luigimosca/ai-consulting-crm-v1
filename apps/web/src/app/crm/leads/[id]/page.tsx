@@ -16,6 +16,7 @@ import { Select } from '@/components/ui/Select';
 import { Input } from '@/components/ui/Input';
 import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
 import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
+import { CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 import { generateOutreachMessage } from '@ai-crm/ai';
 import {
   Building2,
@@ -296,6 +297,17 @@ export default function LeadDetailPage({
 
   useEffect(() => {
     fetchLeadData();
+  }, [id]);
+
+  // Dopo aver registrato una chiamata, aggiorna fase e prossimo passo senza ricaricare la pagina
+  useEffect(() => {
+    const onLogged = async (e: Event) => {
+      if ((e as CustomEvent).detail?.leadId !== id) return;
+      const res = await fetch(`/api/leads/${id}?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) setLead((await res.json()).lead);
+    };
+    window.addEventListener(CALL_LOGGED_EVENT, onLogged);
+    return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
   }, [id]);
 
   const handleStatusChange = async (newStatus: string) => {
