@@ -51,8 +51,15 @@ function getCanonicalDatabasePath(): string {
   return path.resolve(process.cwd(), 'sqlite.db');
 }
 
+// During `next build` several worker processes import this module at the same time
+// to collect page data. If they all open one SQLite file, the schema setup below races
+// and sometimes fails with SQLITE_BUSY ("database is locked"), breaking the build.
+// Each build worker therefore gets its own in-memory database; `next start` and
+// `next dev` are unaffected and keep using the real file.
+const isNextProductionBuild = process.env.NEXT_PHASE === 'phase-production-build';
+
 // Resolve canonical database file path
-const dbPath = getCanonicalDatabasePath();
+const dbPath = isNextProductionBuild ? ':memory:' : getCanonicalDatabasePath();
 
 // Ensure directory exists
 const dir = path.dirname(dbPath);
