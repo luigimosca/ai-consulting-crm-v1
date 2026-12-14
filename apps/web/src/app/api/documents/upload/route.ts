@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { db, documents } from '@ai-crm/db';
+import { db, documents, leads, companies } from '@ai-crm/db';
+import { eq } from 'drizzle-orm';
 import {
   requireAuth,
   checkUserProjectAccess,
@@ -27,6 +28,14 @@ export async function POST(request: Request) {
         { error: 'File, entityType e entityId sono campi obbligatori' },
         { status: 400 }
       );
+    }
+
+    // Prospect/partner e clienti: la scheda deve esistere
+    if (entityType === 'lead' && !db.select({ id: leads.id }).from(leads).where(eq(leads.id, entityId)).get()) {
+      return NextResponse.json({ error: 'Prospect non trovato' }, { status: 404 });
+    }
+    if (entityType === 'company' && !db.select({ id: companies.id }).from(companies).where(eq(companies.id, entityId)).get()) {
+      return NextResponse.json({ error: 'Cliente non trovato' }, { status: 404 });
     }
 
     // Enforce entity-level authorization
@@ -99,6 +108,13 @@ export async function POST(request: Request) {
     if (error?.message === 'FORBIDDEN') {
       return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
-    return NextResponse.json({ error: error?.message || 'Errore caricamento documento' }, { status: 500 });
+    const msg = String(error?.message || '');
+    if (msg.includes('exceeds maximum limit')) {
+      return NextResponse.json({ error: 'Il file supera i 25 MB consentiti' }, { status: 413 });
+    }
+    if (msg.includes('is not allowed')) {
+      return NextResponse.json({ error: 'Tipo di file non ammesso (sono accettati PDF, immagini, Word, Excel, PowerPoint, testo, ZIP)' }, { status: 415 });
+    }
+    return NextResponse.json({ error: msg || 'Errore caricamento documento' }, { status: 500 });
   }
 }

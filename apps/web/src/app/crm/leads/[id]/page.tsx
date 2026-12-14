@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/Input';
 import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
 import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
 import { LeadPartnerSection } from '@/components/crm/LeadPartnerSection';
+import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 import { generateOutreachMessage } from '@ai-crm/ai';
 import {
@@ -738,6 +739,9 @@ export default function LeadDetailPage({
 
         {/* Partner e segnalazioni */}
         <LeadPartnerSection lead={lead} onLeadChange={setLead} />
+
+        {/* Documenti: presentazioni, offerte, brochure */}
+        <EntityDocumentsPanel entityType="lead" entityId={lead.id} />
 
         {/* Contact Info Pills Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-xs">

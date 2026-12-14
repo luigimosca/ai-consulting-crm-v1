@@ -39,6 +39,7 @@ import { MarketingCampaignsTab } from '@/components/crm/MarketingCampaignsTab';
 import { LeadActivitiesTab } from '@/components/crm/LeadActivitiesTab';
 import { PhoneCall } from 'lucide-react';
 import { CallLink } from '@/components/crm/CallTracker';
+import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 
 const SECTOR_OPTIONS = [
   { value: 'horeca_ristoranti', label: 'Ristoranti & Horeca' },
@@ -483,6 +484,7 @@ export default function CompanyDetailPage({
               </div>
             </div>
           </Card>
+          <EntityDocumentsPanel entityType="company" entityId={id} className="md:col-span-3" />
         </div>
       )}
 

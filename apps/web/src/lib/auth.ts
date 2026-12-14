@@ -284,6 +284,9 @@ export function canUserAccessDocument(user: { userId: string; role: string }, do
 
   if (doc.uploadedBy === user.userId) return true;
 
+  // Prospect, partner e clienti sono visibili a tutto il team: lo sono anche i loro file
+  if (doc.entityType === 'lead' || doc.entityType === 'company') return true;
+
   if (doc.entityType === 'project') {
     return checkUserProjectAccess(user, doc.entityId);
   }

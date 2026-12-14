@@ -631,7 +631,7 @@ export const documents = sqliteTable(
     storageKey: text('storage_key').notNull().unique(),
     storageProvider: text('storage_provider').notNull().default('local'),
     entityType: text('entity_type', {
-      enum: ['lead', 'quote', 'approval', 'order', 'project', 'task', 'client_request', 'general']
+      enum: ['lead', 'company', 'quote', 'approval', 'order', 'project', 'task', 'client_request', 'general']
     }).notNull(),
     entityId: text('entity_id').notNull(),
     version: integer('version').notNull().default(1),

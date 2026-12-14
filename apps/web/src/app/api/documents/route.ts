@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, documents, users } from '@ai-crm/db';
+import { db, documents, users, leads, companies } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 
@@ -38,6 +38,29 @@ export async function GET(request: Request) {
       .where(eq(documents.isArchived, false))
       .orderBy(desc(documents.createdAt))
       .all();
+
+    // Scheda cliente: mostra anche i file caricati quando era ancora prospect
+    // (stesso nome azienda), così la presentazione non si perde dopo la conversione.
+    if (entityType === 'company' && entityId && searchParams.get('withLeadDocs') === '1') {
+      const company = db.select({ name: companies.name }).from(companies).where(eq(companies.id, entityId)).get();
+      const norm = (s: string | null | undefined) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      const leadIds = new Set(
+        company
+          ? db
+              .select({ id: leads.id, name: leads.companyName })
+              .from(leads)
+              .all()
+              .filter((l) => norm(l.name) === norm(company.name))
+              .map((l) => l.id)
+          : []
+      );
+      return NextResponse.json({
+        success: true,
+        documents: allDocs
+          .filter((d) => (d.entityType === 'company' && d.entityId === entityId) || (d.entityType === 'lead' && leadIds.has(d.entityId)))
+          .map((d) => ({ ...d, fromProspect: d.entityType === 'lead' })),
+      });
+    }
 
     if (entityType) {
       allDocs = allDocs.filter((d) => d.entityType === entityType);

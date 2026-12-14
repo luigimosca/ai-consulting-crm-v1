@@ -38,10 +38,14 @@ export async function GET(
     const headers = new Headers();
     headers.set('Content-Type', doc.mimeType || 'application/octet-stream');
     headers.set('Content-Length', doc.sizeBytes.toString());
+    // ?inline=1 apre PDF e immagini direttamente nel browser (utile in videochiamata)
+    const inlineSafe = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(doc.mimeType);
+    const wantsInline = new URL(request.url).searchParams.get('inline') === '1' && inlineSafe;
     headers.set(
       'Content-Disposition',
-      `attachment; filename="${encodeURIComponent(doc.originalName)}"`
+      `${wantsInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(doc.originalName)}`
     );
+    headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate');
 
     return new Response(new Uint8Array(fileResult.buffer), {
