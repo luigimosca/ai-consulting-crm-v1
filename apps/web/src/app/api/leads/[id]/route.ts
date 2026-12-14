@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
+import { getAccessScope, limitLead, LIMITED_LEAD_READONLY_FIELDS } from '@/lib/access-scope';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 import { 
@@ -15,7 +16,8 @@ import {
   growthSignals, 
   enrichmentSources, 
   chatMessages,
-  googleContactLinks
+  googleContactLinks,
+  entityCollaborators
 } from '@ai-crm/db';
 import { and, eq, desc } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
@@ -87,7 +89,7 @@ export async function GET(
     }
 
     return NextResponse.json({
-      lead: withReferrals(lead),
+      lead: limitLead(withReferrals(lead), getAccessScope(auth)),
       enrichment: parsedEnrichment,
       demoRequests: demos,
     });
@@ -107,6 +109,13 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
+    const scope = getAccessScope(auth);
+    if (scope) {
+      for (const k of LIMITED_LEAD_READONLY_FIELDS) delete body[k];
+      if (body.status === 'convertito') {
+        return NextResponse.json({ error: 'Solo il team interno può segnare un prospect come cliente' }, { status: 403 });
+      }
+    }
     const { status, notes, score, website, email, phone, companyName, address, city } = body;
     const VALID_STATUS = ['nuovo', 'arricchito', 'in_contatto', 'qualificato', 'proposta', 'convertito', 'perso'];
     if (status && !VALID_STATUS.includes(status)) {
@@ -194,7 +203,7 @@ export async function PATCH(
     }
 
     const updatedLead = db.select().from(leads).where(eq(leads.id, id)).get();
-    return NextResponse.json({ success: true, lead: updatedLead ? withReferrals(updatedLead) : updatedLead });
+    return NextResponse.json({ success: true, lead: updatedLead ? limitLead(withReferrals(updatedLead), scope) : updatedLead });
   } catch (error) {
     console.error('Error updating lead:', error);
     return NextResponse.json({ error: 'Errore nell aggiornamento del lead' }, { status: 500 });
@@ -231,6 +240,7 @@ export async function DELETE(
     db.update(leads).set({ referredByLeadId: null }).where(eq(leads.referredByLeadId, id)).run();
     // Il contatto in Google resta: si dimentica solo il collegamento
     db.delete(googleContactLinks).where(and(eq(googleContactLinks.entityType, 'lead'), eq(googleContactLinks.entityId, id))).run();
+    db.delete(entityCollaborators).where(and(eq(entityCollaborators.entityType, 'lead'), eq(entityCollaborators.entityId, id))).run();
     db.delete(leads).where(eq(leads.id, id)).run();
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, documents, users } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, canUserAccessDocument } from '@/lib/auth';
 import { getStorageProvider } from '@/lib/storage';
 import { logActivity } from '@/lib/activity-logger';
 
@@ -40,7 +40,7 @@ export async function GET(
       .where(eq(documents.id, id))
       .get();
 
-    if (!doc) {
+    if (!doc || (user.limitedAccess && !canUserAccessDocument(user, doc))) {
       return NextResponse.json({ error: 'Documento non trovato' }, { status: 404 });
     }
 
@@ -48,6 +48,9 @@ export async function GET(
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore recupero documento' }, { status: 500 });
   }
@@ -62,7 +65,7 @@ export async function DELETE(
     const { id } = await params;
 
     const doc = db.select().from(documents).where(eq(documents.id, id)).get();
-    if (!doc) {
+    if (!doc || (user.limitedAccess && !canUserAccessDocument(user, doc))) {
       return NextResponse.json({ error: 'Documento non trovato' }, { status: 404 });
     }
 
@@ -86,6 +89,9 @@ export async function DELETE(
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore eliminazione documento' }, { status: 500 });
   }

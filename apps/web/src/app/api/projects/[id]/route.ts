@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { stripMoney } from '@/lib/access-scope';
 import {
   db,
   projects,
@@ -128,11 +129,13 @@ export async function GET(
       .orderBy(desc(documents.createdAt))
       .all();
 
+    // Accesso limitato: niente commessa (importi) né valore del prospect
+    const limited = !!user.limitedAccess;
     return NextResponse.json({
       success: true,
-      project,
-      order,
-      lead,
+      project: limited ? stripMoney(project as any) : project,
+      order: limited ? (order ? { id: order.id, code: order.code, title: order.title, status: order.status } : null) : order,
+      lead: limited && lead ? stripMoney(lead as any) : lead,
       company,
       manager,
       milestones,
@@ -143,6 +146,9 @@ export async function GET(
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore recupero progetto' }, { status: 500 });
   }
@@ -248,6 +254,9 @@ export async function PATCH(
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore aggiornamento progetto' }, { status: 500 });
   }

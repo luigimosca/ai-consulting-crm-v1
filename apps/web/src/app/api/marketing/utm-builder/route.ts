@@ -36,6 +36,9 @@ export async function POST(request: Request) {
     if (err.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (err?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json({ error: err.message || 'Errore nella generazione UTM' }, { status: 400 });
   }
 }

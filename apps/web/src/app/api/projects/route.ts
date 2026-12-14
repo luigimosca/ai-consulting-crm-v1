@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, projects, orders, leads, companies, users, tasks } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope } from '@/lib/access-scope';
 import { generateProjectCode } from '@/lib/quotes-service';
 import { logActivity } from '@/lib/activity-logger';
 
@@ -49,6 +50,10 @@ export async function GET(request: Request) {
       .leftJoin(users, eq(projects.managerId, users.id))
       .orderBy(desc(projects.createdAt))
       .all();
+
+    // Accesso limitato: solo i progetti di cui fa parte
+    const scope = getAccessScope(user);
+    if (scope) allProjects = allProjects.filter((p) => scope.projectIds.has(p.id));
 
     if (projectType && projectType !== 'all') {
       allProjects = allProjects.filter((p) => p.projectType === projectType);
@@ -112,6 +117,9 @@ export async function GET(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore recupero progetti' }, { status: 500 });
   }
@@ -237,6 +245,9 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore creazione progetto' }, { status: 500 });
   }

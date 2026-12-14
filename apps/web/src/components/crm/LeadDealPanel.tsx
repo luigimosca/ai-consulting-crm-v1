@@ -1,5 +1,6 @@
 'use client';
 
+import { useLimitedAccess } from '@/components/crm/AccessContext';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Phone, Mail, MessageCircle, FileText, FolderKanban, Check } from 'lucide-react';
@@ -29,6 +30,7 @@ const fieldCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none';
 
 export function LeadDealPanel({ lead, onLeadChange }: Props) {
+  const limited = useLimitedAccess();
   const today = romeToday();
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
   const [quotes, setQuotes] = useState<any[]>([]);
@@ -196,12 +198,14 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
                 <Mail className="h-4 w-4 text-blue-400" /> Email
               </a>
             )}
-            <Link
-              href={`/crm/quotes?new=1&leadId=${encodeURIComponent(lead.id)}`}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-500"
-            >
-              <FileText className="h-4 w-4" /> Nuovo preventivo
-            </Link>
+            {!limited && (
+              <Link
+                href={`/crm/quotes?new=1&leadId=${encodeURIComponent(lead.id)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-500"
+              >
+                <FileText className="h-4 w-4" /> Nuovo preventivo
+              </Link>
+            )}
           </div>
           {(quotes.length > 0 || projects.length > 0) && (
             <ul className="space-y-1 text-sm">
@@ -261,7 +265,7 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
               className={fieldCls}
             />
           </div>
-          <div>
+          <div className={limited ? 'hidden' : undefined}>
             <label htmlFor="deal-value" className="mb-1 flex items-center gap-1 text-xs text-slate-400">
               Valore stimato (€) <SavedTick field="estimatedValue" />
             </label>
@@ -276,7 +280,7 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
               className={fieldCls}
             />
           </div>
-          <div>
+          <div className={limited ? 'hidden' : undefined}>
             <label htmlFor="deal-owner" className="mb-1 flex items-center gap-1 text-xs text-slate-400">
               Lo segue <SavedTick field="ownerId" />
             </label>

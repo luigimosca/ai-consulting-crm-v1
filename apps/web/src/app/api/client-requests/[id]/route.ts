@@ -22,6 +22,9 @@ export async function GET(
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     if (error?.message?.includes('FORBIDDEN')) {
       return NextResponse.json({ error: 'Accesso negato: non sei autorizzato a consultare questa richiesta' }, { status: 403 });
     }
@@ -43,6 +46,9 @@ export async function PATCH(
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     if (error?.message?.includes('FORBIDDEN')) {
       return NextResponse.json({ error: 'Accesso negato: non sei autorizzato a modificare questa richiesta' }, { status: 403 });

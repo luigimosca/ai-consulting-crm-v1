@@ -10,6 +10,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     const user = await requireAuth();
+    // Accesso limitato: nessun importo
+    if (user.limitedAccess) return NextResponse.json({ success: true, orders: [] });
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
     const leadId = searchParams.get('leadId');
@@ -84,6 +86,9 @@ export async function GET(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore caricamento commesse' }, { status: 500 });
   }

@@ -1,6 +1,7 @@
 import { PASSWORD_TOO_SHORT_MESSAGE, isPasswordLongEnough } from '@/lib/password-policy';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope } from '@/lib/access-scope';
 import { listTeamUsers, createUserByAdmin, getAvailableTaskAssignees } from '@/lib/team-service';
 
 export const dynamic = 'force-dynamic';
@@ -16,8 +17,17 @@ export async function GET(request: Request) {
 
     // If querying task assignees for a specific project
     if (projectId) {
+      if (currentUser.limitedAccess && !getAccessScope(currentUser)?.projectIds.has(projectId)) {
+        return NextResponse.json({ success: true, users: [] });
+      }
       const assignees = getAvailableTaskAssignees(projectId);
       return NextResponse.json({ success: true, users: assignees });
+    }
+
+    // Accesso limitato: solo nomi, per i menu di assegnazione
+    if (currentUser.limitedAccess) {
+      const names = listTeamUsers({ status: 'active', search }).map((u: any) => ({ id: u.id, name: u.name }));
+      return NextResponse.json({ success: true, users: names });
     }
 
     // Otherwise list team users (Admin sees all details, operators see active users)
@@ -58,6 +68,7 @@ export async function POST(request: Request) {
       role: role || 'operator',
       password: password?.trim(),
       createInviteToken: !!createInviteToken,
+      limitedAccess: body.limitedAccess === true,
       createdBy: currentUser.userId,
     });
 

@@ -37,6 +37,7 @@ interface TeamUser {
   email: string;
   role: 'admin' | 'operator';
   status: 'active' | 'inactive';
+  limitedAccess?: boolean;
   avatar: string | null;
   invitedBy: string | null;
   activatedAt: string | null;
@@ -84,6 +85,7 @@ export default function TeamManagementPage() {
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
   const [formRole, setFormRole] = useState<'admin' | 'operator'>('operator');
+  const [formLimited, setFormLimited] = useState(false);
   const [createMode, setCreateMode] = useState<'invite' | 'password'>('invite');
   const [formPassword, setFormPassword] = useState('');
   const [formPasswordConfirm, setFormPasswordConfirm] = useState('');
@@ -123,6 +125,7 @@ export default function TeamManagementPage() {
     setFormName('');
     setFormEmail('');
     setFormRole('operator');
+    setFormLimited(false);
     setCreateMode('invite');
     setFormPassword('');
     setFormPasswordConfirm('');
@@ -147,6 +150,7 @@ export default function TeamManagementPage() {
         name: formName.trim(),
         email: formEmail.trim(),
         role: formRole,
+        limitedAccess: formRole === 'operator' && formLimited,
       };
 
       if (createMode === 'invite') {
@@ -241,6 +245,30 @@ export default function TeamManagementPage() {
       setFormError(err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleLimited = async (user: TeamUser) => {
+    const next = !user.limitedAccess;
+    const msg = next
+      ? `Dare a ${user.name} l'accesso limitato?\n\nVedrà solo le schede che segue o in cui è tra le "Persone con accesso", e i progetti di cui fa parte. Niente preventivi, commesse né importi.`
+      : `Dare a ${user.name} l'accesso completo? Vedrà tutti i prospect, i clienti, i progetti e gli importi.`;
+    if (!confirm(msg)) return;
+    try {
+      const res = await fetch(`/api/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ limitedAccess: next }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || 'Errore modifica accesso');
+      fetchUsers();
+      setFeedback({
+        type: 'success',
+        message: next ? `${user.name} ora ha l'accesso limitato.` : `${user.name} ora ha l'accesso completo.`,
+      });
+    } catch (err: any) {
+      setFeedback({ type: 'error', message: err.message });
     }
   };
 
@@ -534,10 +562,25 @@ export default function TeamManagementPage() {
                             Admin
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30">
-                            <Users className="h-3 w-3" />
-                            Operatore
-                          </span>
+                          <div className="flex flex-col items-start gap-1">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                              <Users className="h-3 w-3" />
+                              Operatore
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLimited(user)}
+                              title="Cambia cosa può vedere"
+                              className={cn(
+                                'inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium',
+                                user.limitedAccess
+                                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                                  : 'border-slate-700 text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                              )}
+                            >
+                              {user.limitedAccess ? '🔒 Accesso limitato' : 'Accesso completo'}
+                            </button>
+                          </div>
                         )}
                       </td>
 
@@ -695,6 +738,20 @@ export default function TeamManagementPage() {
                   <option value="operator">Operatore (Accesso regolato per progetto)</option>
                   <option value="admin">Amministratore (Accesso completo a tutti i progetti)</option>
                 </select>
+                {formRole === 'operator' && (
+                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={formLimited}
+                      onChange={(e) => setFormLimited(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 accent-amber-500"
+                    />
+                    <span>
+                      <strong className="text-amber-200">Accesso limitato</strong> (collaboratore esterno): vede solo le schede e i
+                      progetti a cui lo assegni, senza preventivi né importi.
+                    </span>
+                  </label>
+                )}
               </div>
 
               {/* Mode Selection */}

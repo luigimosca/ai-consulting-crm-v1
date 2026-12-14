@@ -1,5 +1,6 @@
 'use client';
 
+import { useLimitedAccess } from '@/components/crm/AccessContext';
 import React, { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -40,6 +41,7 @@ import { LeadActivitiesTab } from '@/components/crm/LeadActivitiesTab';
 import { PhoneCall } from 'lucide-react';
 import { CallLink } from '@/components/crm/CallTracker';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
+import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
 
 const SECTOR_OPTIONS = [
   { value: 'horeca_ristoranti', label: 'Ristoranti & Horeca' },
@@ -56,6 +58,7 @@ export default function CompanyDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const router = useRouter();
+  const limited = useLimitedAccess();
   const { id } = use(params);
 
   const [companyData, setCompanyData] = useState<any>(null);
@@ -225,7 +228,7 @@ export default function CompanyDetailPage({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className={limited ? 'hidden' : 'flex items-center gap-2'}>
           <Button
             variant="outline"
             size="sm"
@@ -275,6 +278,7 @@ export default function CompanyDetailPage({
         </button>
 
         <button
+          hidden={limited}
           onClick={() => setActiveTab('commesse')}
           className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
             activeTab === 'commesse'
@@ -299,6 +303,7 @@ export default function CompanyDetailPage({
         </button>
 
         <button
+          hidden={limited}
           onClick={() => setActiveTab('quotes')}
           className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
             activeTab === 'quotes'
@@ -311,6 +316,7 @@ export default function CompanyDetailPage({
         </button>
 
         <button
+          hidden={limited}
           onClick={() => setActiveTab('accounts')}
           className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
             activeTab === 'accounts'
@@ -323,6 +329,7 @@ export default function CompanyDetailPage({
         </button>
 
         <button
+          hidden={limited}
           onClick={() => setActiveTab('marketing')}
           className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
             activeTab === 'marketing'
@@ -468,7 +475,7 @@ export default function CompanyDetailPage({
                 </div>
               )}
 
-              <div className="pt-4 border-t border-slate-850 space-y-2">
+              <div className={limited ? 'hidden' : 'pt-4 border-t border-slate-850 space-y-2'}>
                 <Link href="/crm/projects" className="w-full block">
                   <Button size="sm" className="w-full bg-blue-600 hover:bg-blue-500 text-xs">
                     <FolderKanban className="h-3.5 w-3.5 mr-1.5" />
@@ -485,6 +492,7 @@ export default function CompanyDetailPage({
             </div>
           </Card>
           <EntityDocumentsPanel entityType="company" entityId={id} className="md:col-span-3" />
+          <EntityAccessSection entityType="company" entityId={id} className="md:col-span-3" />
         </div>
       )}
 

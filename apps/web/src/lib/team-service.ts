@@ -10,6 +10,7 @@ export interface CreateUserInput {
   role?: 'admin' | 'operator';
   password?: string;
   createInviteToken?: boolean;
+  limitedAccess?: boolean;
   createdBy: string;
 }
 
@@ -19,6 +20,7 @@ export interface UpdateUserInput {
   role?: 'admin' | 'operator';
   status?: 'active' | 'inactive';
   password?: string;
+  limitedAccess?: boolean;
 }
 
 export interface AddProjectMemberInput {
@@ -38,6 +40,7 @@ export function listTeamUsers(params?: { status?: 'active' | 'inactive' | 'all';
     email: users.email,
     role: users.role,
     status: users.status,
+    limitedAccess: users.limitedAccess,
     avatar: users.avatar,
     invitedBy: users.invitedBy,
     activatedAt: users.activatedAt,
@@ -133,6 +136,7 @@ export async function createUserByAdmin(input: CreateUserInput) {
     passwordHash,
     role,
     status,
+    limitedAccess: role !== 'admin' && !!input.limitedAccess,
     invitedBy: input.createdBy,
     activatedAt: input.createInviteToken ? null : now,
     createdAt: now,
@@ -306,6 +310,7 @@ export async function updateUser(userId: string, input: UpdateUserInput) {
   }
   if (input.role !== undefined) updates.role = input.role;
   if (input.status !== undefined) updates.status = input.status;
+  if (input.limitedAccess !== undefined) updates.limitedAccess = !!input.limitedAccess;
   if (input.password && input.password.trim()) {
     if (!isPasswordLongEnough(input.password)) throw new Error('PASSWORD_TOO_SHORT');
     updates.passwordHash = await hashPassword(input.password.trim());

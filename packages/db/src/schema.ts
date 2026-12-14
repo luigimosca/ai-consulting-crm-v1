@@ -11,6 +11,8 @@ export const users = sqliteTable('users', {
   invitedBy: text('invited_by'),
   activatedAt: text('activated_at'),
   calendarSyncToken: text('calendar_sync_token').unique(),
+  // 1 = vede solo le schede e i progetti a cui è assegnato (niente importi)
+  limitedAccess: integer('limited_access', { mode: 'boolean' }).notNull().default(false),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at'),
 });
@@ -1521,6 +1523,23 @@ export const googleContactsConnections = sqliteTable('google_contacts_connection
 export type GoogleContactsConnection = typeof googleContactsConnections.$inferSelect;
 
 // Legame tra un prospect/cliente del CRM e il contatto nella rubrica Google di un utente.
+/** Persone con accesso a una scheda prospect/partner ("lead") o cliente ("company"). */
+export const entityCollaborators = sqliteTable(
+  'entity_collaborators',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id),
+    entityType: text('entity_type', { enum: ['lead', 'company'] }).notNull(),
+    entityId: text('entity_id').notNull(),
+    addedBy: text('added_by'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => ({
+    uniqueIdx: uniqueIndex('entity_collaborators_unique_idx').on(table.userId, table.entityType, table.entityId),
+    entityIdx: index('entity_collaborators_entity_idx').on(table.entityType, table.entityId),
+  })
+);
+
 export const googleContactLinks = sqliteTable(
   'google_contact_links',
   {

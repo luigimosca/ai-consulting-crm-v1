@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope, activityVisible, activityTargetAllowed } from '@/lib/access-scope';
 import { listCallbacks, createCallback } from '@/lib/activities-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await requireAuth(['admin', 'operator']);
+    const user = await requireAuth(['admin', 'operator']);
     const { searchParams } = new URL(request.url);
     const leadId = searchParams.get('leadId') || undefined;
     const companyId = searchParams.get('companyId') || undefined;
@@ -15,7 +16,8 @@ export async function GET(request: Request) {
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!, 10) : undefined;
 
     const callbacks = await listCallbacks({ leadId, companyId, assignedUserId, status, limit });
-    return NextResponse.json({ success: true, callbacks });
+    const scope = getAccessScope(user);
+    return NextResponse.json({ success: true, callbacks: scope ? callbacks.filter((c: any) => activityVisible(scope, c)) : callbacks });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autenticato' }, { status: 401 });
@@ -34,6 +36,9 @@ export async function POST(request: Request) {
   try {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
+    if (!activityTargetAllowed(getAccessScope(user), body)) {
+      return NextResponse.json({ error: 'Non hai accesso a questa scheda' }, { status: 403 });
+    }
 
     if (!body.reason || !body.reason.trim()) {
       return NextResponse.json(

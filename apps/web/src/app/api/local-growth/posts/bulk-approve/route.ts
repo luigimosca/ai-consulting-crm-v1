@@ -27,6 +27,9 @@ export async function POST(request: Request) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autenticato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json(
       { error: error.message || 'Errore durante l\'approvazione a blocchi' },
       { status: 500 }

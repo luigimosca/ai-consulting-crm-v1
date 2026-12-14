@@ -22,6 +22,9 @@ export async function PATCH(
     if (err.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (err?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     if (err.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Report KPI non trovato' }, { status: 404 });
     }
@@ -49,6 +52,9 @@ export async function DELETE(
   } catch (err: any) {
     if (err.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (err?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     if (err.message === 'NOT_FOUND') {
       return NextResponse.json({ error: 'Report KPI non trovato' }, { status: 404 });

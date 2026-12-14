@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { db, documents, users, leads, companies } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, canUserAccessDocument } from '@/lib/auth';
+import { getAccessScope } from '@/lib/access-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,6 +63,11 @@ export async function GET(request: Request) {
       });
     }
 
+    // Accesso limitato: solo i file delle schede e dei progetti assegnati
+    if (getAccessScope(user)) {
+      allDocs = allDocs.filter((d) => canUserAccessDocument(user, d));
+    }
+
     if (entityType) {
       allDocs = allDocs.filter((d) => d.entityType === entityType);
     }
@@ -83,6 +89,9 @@ export async function GET(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore recupero documenti' }, { status: 500 });
   }

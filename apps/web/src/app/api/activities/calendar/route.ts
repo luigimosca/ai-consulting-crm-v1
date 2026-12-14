@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope } from '@/lib/access-scope';
 import { getCalendarEvents, type CalendarEvent } from '@/lib/activities-service';
 import { isGoogleCalendarConnected, listGoogleEvents } from '@/lib/google-calendar';
 
@@ -22,13 +23,23 @@ export async function GET(request: Request) {
       );
     }
 
-    const events: CalendarEvent[] = await getCalendarEvents({
+    // Accesso limitato: solo le sue attività, e solo su schede assegnate
+    const scope = getAccessScope(user);
+    let events: CalendarEvent[] = await getCalendarEvents({
       startDate,
       endDate,
-      userId,
+      userId: scope ? user.userId : userId,
       leadId,
       companyId,
     });
+    if (scope) {
+      events = events.filter(
+        (e) =>
+          (!e.leadId && !e.companyId) ||
+          (!!e.leadId && scope.leadIds.has(e.leadId)) ||
+          (!!e.companyId && scope.companyIds.has(e.companyId))
+      );
+    }
 
     // The signed-in user's own Google Calendar (read live), only in the
     // unfiltered personal view.

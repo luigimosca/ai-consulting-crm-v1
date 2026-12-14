@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { cn, APP_VERSION } from '@/lib/utils';
 
-export function Sidebar({ user }: { user?: { name: string; email: string; role: string } | null }) {
+export function Sidebar({ user }: { user?: { name: string; email: string; role: string; limitedAccess?: boolean } | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -176,6 +176,19 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
     },
   ];
 
+  // Accesso limitato: solo le sezioni che lavorano sulle schede e sui progetti assegnati
+  const limited = !!user?.limitedAccess;
+  const LIMITED_HREFS = new Set(['/crm/contacts', '/crm/calendar', '/crm/projects', '/crm/tasks']);
+  const allowNav = <T extends { href: string }>(items: T[]) => (limited ? items.filter((i) => LIMITED_HREFS.has(i.href)) : items);
+  const bottomItems = limited
+    ? [
+        { label: 'Rubrica', href: '/crm/contacts', icon: BookUser, active: pathname.startsWith('/crm/contacts') || pathname.startsWith('/crm/leads') || pathname.startsWith('/crm/companies') },
+        { label: 'Calendario', href: '/crm/calendar', icon: Calendar, active: pathname.startsWith('/crm/calendar') },
+        { label: 'Progetti', href: '/crm/projects', icon: FolderKanban, active: pathname.startsWith('/crm/projects') },
+        { label: 'Compiti', href: '/crm/tasks', icon: CheckSquare, active: pathname.startsWith('/crm/tasks') },
+      ]
+    : bottomBarItems;
+
   const handleLogout = async () => {
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
@@ -190,7 +203,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
     <>
       {/* 1. TOP MOBILE HEADER BAR (md:hidden) */}
       <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-slate-950/95 border-b border-slate-800 backdrop-blur-md">
-        <Link href="/crm" className="flex items-center gap-2.5">
+        <Link href={limited ? '/crm/contacts' : '/crm'} className="flex items-center gap-2.5">
           <div className="h-8 w-8 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-md shadow-blue-500/20">
             <Bot className="h-4 w-4 text-white" />
           </div>
@@ -255,11 +268,11 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
               {/* Navigation Links */}
               <nav className="p-3 space-y-4 overflow-y-auto max-h-[calc(100vh-160px)]">
-                <div>
+                <div className={limited ? 'hidden' : undefined}>
                   <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     Principale
                   </div>
-                  {mainNav.map((item) => {
+                  {allowNav(mainNav).map((item) => {
                     const Icon = item.icon;
                     return (
                       <Link
@@ -284,7 +297,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
                   <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     Anagrafiche
                   </div>
-                  {anagraficheNav.map((item) => {
+                  {allowNav(anagraficheNav).map((item) => {
                     const Icon = item.icon;
                     return (
                       <Link
@@ -309,7 +322,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
                   <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                     Ciclo Operativo
                   </div>
-                  {operationalNav.map((item) => {
+                  {allowNav(operationalNav).map((item) => {
                     const Icon = item.icon;
                     return (
                       <Link
@@ -411,7 +424,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
       {/* 3. MOBILE BOTTOM NAVIGATION BAR (md:hidden) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 border-t border-slate-800 backdrop-blur-md px-2 py-1.5 flex items-center justify-around shadow-lg">
-        {bottomBarItems.map((item) => {
+        {bottomItems.map((item) => {
           const Icon = item.icon;
           return (
             <Link
@@ -465,11 +478,11 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
           {/* Navigation Sections */}
           <nav className="p-3 space-y-3">
-            <div>
+            <div className={limited ? 'hidden' : undefined}>
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Principale
               </div>
-              {mainNav.map((item) => {
+              {allowNav(mainNav).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link
@@ -493,7 +506,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Anagrafiche
               </div>
-              {anagraficheNav.map((item) => {
+              {allowNav(anagraficheNav).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link
@@ -517,7 +530,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Ciclo Operativo
               </div>
-              {operationalNav.map((item) => {
+              {allowNav(operationalNav).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link

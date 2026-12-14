@@ -5,6 +5,7 @@ import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
+import { getAccessScope, limitLead } from '@/lib/access-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -148,6 +149,9 @@ export async function GET(request: Request) {
           (l.ecommercePlatform && l.ecommercePlatform.toLowerCase().includes(q))
       );
     }
+
+    const scope = getAccessScope(auth);
+    if (scope) filtered = filtered.filter((l) => scope.leadIds.has(l.id)).map((l) => limitLead(l, scope));
 
     return NextResponse.json(
       { leads: filtered, count: filtered.length },

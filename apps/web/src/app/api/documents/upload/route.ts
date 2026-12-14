@@ -8,6 +8,7 @@ import {
   canUserAccessClientRequest,
 } from '@/lib/auth';
 import { getStorageProvider } from '@/lib/storage';
+import { getAccessScope } from '@/lib/access-scope';
 import { logActivity } from '@/lib/activity-logger';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,17 @@ export async function POST(request: Request) {
     }
     if (entityType === 'company' && !db.select({ id: companies.id }).from(companies).where(eq(companies.id, entityId)).get()) {
       return NextResponse.json({ error: 'Cliente non trovato' }, { status: 404 });
+    }
+
+    // Accesso limitato: solo sulle schede e sui progetti assegnati
+    const scope = getAccessScope(user);
+    if (scope) {
+      const okLimited =
+        (entityType === 'lead' && scope.leadIds.has(entityId)) ||
+        (entityType === 'company' && scope.companyIds.has(entityId)) ||
+        entityType === 'project' ||
+        entityType === 'task';
+      if (!okLimited) return NextResponse.json({ error: 'Non hai accesso a questa scheda' }, { status: 403 });
     }
 
     // Enforce entity-level authorization

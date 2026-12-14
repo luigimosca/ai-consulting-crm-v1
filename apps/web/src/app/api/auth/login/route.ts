@@ -51,6 +51,7 @@ async function bootstrapInitialAdmin(email: string, password: string) {
     invitedBy: null,
     activatedAt: now,
     calendarSyncToken: null,
+    limitedAccess: false,
     createdAt: now,
     updatedAt: now,
   };

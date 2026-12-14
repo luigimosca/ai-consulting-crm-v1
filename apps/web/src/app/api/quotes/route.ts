@@ -9,6 +9,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   try {
     const user = await requireAuth();
+    // Accesso limitato: nessun importo
+    if (user.limitedAccess) return NextResponse.json({ success: true, quotes: [] });
     const { searchParams } = new URL(request.url);
     const leadId = searchParams.get('leadId');
     const projectId = searchParams.get('projectId');
@@ -90,6 +92,9 @@ export async function GET(request: Request) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json({ error: error?.message || 'Errore recupero preventivi' }, { status: 500 });
   }
 }
@@ -125,6 +130,9 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json({ error: error?.message || 'Errore creazione preventivo' }, { status: 500 });
   }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, companies, projects, orders, quotes, users, leads } from '@ai-crm/db';
 import { eq, desc, like } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope } from '@/lib/access-scope';
 import { logActivity } from '@/lib/activity-logger';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 
@@ -100,10 +101,21 @@ export async function GET(request: Request) {
       );
     }
 
+    const scope = getAccessScope(user);
+    if (scope) {
+      results = results
+        .filter((c) => scope.companyIds.has(c.id))
+        .map((c) => ({ ...c, ordersCount: 0, quotesCount: 0 }));
+      hiddenProspects = 0;
+    }
+
     return NextResponse.json({ success: true, companies: results, hiddenProspects });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json(
       { error: error?.message || 'Errore recupero anagrafica aziende' },
@@ -220,6 +232,9 @@ export async function POST(request: Request) {
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json(
       { error: error?.message || 'Errore creazione azienda' },

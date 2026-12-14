@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope, activityVisible, activityTargetAllowed } from '@/lib/access-scope';
 import { listAppointments, createAppointment } from '@/lib/activities-service';
 import { parseGoogleSyncOptions } from '@/lib/google-calendar';
 
@@ -7,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    await requireAuth(['admin', 'operator']);
+    const user = await requireAuth(['admin', 'operator']);
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get('startDate') || undefined;
     const endDate = searchParams.get('endDate') || undefined;
@@ -27,7 +28,8 @@ export async function GET(request: Request) {
       limit,
     });
 
-    return NextResponse.json({ success: true, appointments });
+    const scope = getAccessScope(user);
+    return NextResponse.json({ success: true, appointments: scope ? appointments.filter((a: any) => activityVisible(scope, a)) : appointments });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autenticato' }, { status: 401 });
@@ -46,6 +48,9 @@ export async function POST(request: Request) {
   try {
     const user = await requireAuth(['admin', 'operator']);
     const body = await request.json();
+    if (!activityTargetAllowed(getAccessScope(user), body)) {
+      return NextResponse.json({ error: 'Non hai accesso a questa scheda' }, { status: 403 });
+    }
 
     if (!body.title || !body.title.trim()) {
       return NextResponse.json(

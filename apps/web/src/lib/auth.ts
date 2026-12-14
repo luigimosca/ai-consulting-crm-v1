@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from 'jose';
 import bcrypt from 'bcryptjs';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { getAccessScope, isLimitedRequestAllowed } from '@/lib/access-scope';
 import { NextResponse } from 'next/server';
 import {
   db,
@@ -40,6 +41,8 @@ export interface UserSessionPayload {
   name: string;
   role: GlobalRole;
   status?: 'active' | 'inactive';
+  /** Vede solo le schede/progetti assegnati, senza importi */
+  limitedAccess?: boolean;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -65,7 +68,7 @@ export async function verifySessionToken(token: string): Promise<UserSessionPayl
 
     // Direct database validation: verify user exists and is still active
     const dbUser = db
-      .select({ id: users.id, email: users.email, name: users.name, role: users.role, status: users.status })
+      .select({ id: users.id, email: users.email, name: users.name, role: users.role, status: users.status, limitedAccess: users.limitedAccess })
       .from(users)
       .where(eq(users.id, sessionPayload.userId))
       .get();
@@ -80,10 +83,31 @@ export async function verifySessionToken(token: string): Promise<UserSessionPayl
       name: dbUser.name,
       role: dbUser.role,
       status: dbUser.status,
+      limitedAccess: dbUser.role !== 'admin' && !!dbUser.limitedAccess,
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * Per gli utenti con accesso limitato: la richiesta API corrente è tra quelle consentite
+ * (e riguarda una scheda/progetto a cui sono assegnati)? Percorso e metodo arrivano dal middleware.
+ */
+async function limitedRequestBlocked(user: UserSessionPayload): Promise<boolean> {
+  if (!user.limitedAccess) return false;
+  let path: string | null = null;
+  let method = 'GET';
+  try {
+    const h = await headers();
+    path = h.get('x-crm-path');
+    method = h.get('x-crm-method') || 'GET';
+  } catch {
+    return true; // fuori da una richiesta: per sicurezza nega
+  }
+  if (!path) return true;
+  const scope = getAccessScope(user);
+  return !scope || !isLimitedRequestAllowed(method, path, scope);
 }
 
 export async function getCurrentUser(): Promise<UserSessionPayload | null> {
@@ -105,6 +129,9 @@ export async function requireAuth(allowedRoles?: ('admin' | 'operator')[]) {
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     throw new Error('FORBIDDEN');
   }
+  if (await limitedRequestBlocked(user)) {
+    throw new Error('FORBIDDEN');
+  }
   return user;
 }
 
@@ -121,6 +148,9 @@ export async function requireApiUser(
   }
   if (allowedRoles && !allowedRoles.includes(user.role)) {
     return NextResponse.json({ error: 'Permessi insufficienti' }, { status: 403 });
+  }
+  if (await limitedRequestBlocked(user)) {
+    return NextResponse.json({ error: 'Non hai accesso a questa sezione' }, { status: 403 });
   }
   return user;
 }
@@ -284,8 +314,13 @@ export function canUserAccessDocument(user: { userId: string; role: string }, do
 
   if (doc.uploadedBy === user.userId) return true;
 
-  // Prospect, partner e clienti sono visibili a tutto il team: lo sono anche i loro file
-  if (doc.entityType === 'lead' || doc.entityType === 'company') return true;
+  // Prospect, partner e clienti: visibili al team; con accesso limitato solo le schede assegnate
+  if (doc.entityType === 'lead' || doc.entityType === 'company') {
+    const scope = getAccessScope(user);
+    return !scope || (doc.entityType === 'lead' ? scope.leadIds.has(doc.entityId) : scope.companyIds.has(doc.entityId));
+  }
+  // Accesso limitato: niente file di preventivi, commesse o generici
+  if (getAccessScope(user) && !['project', 'task', 'client_request'].includes(doc.entityType)) return false;
 
   if (doc.entityType === 'project') {
     return checkUserProjectAccess(user, doc.entityId);

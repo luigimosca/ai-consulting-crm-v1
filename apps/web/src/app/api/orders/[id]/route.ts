@@ -126,6 +126,9 @@ export async function GET(
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json({ error: error?.message || 'Errore caricamento commessa' }, { status: 500 });
   }
 }

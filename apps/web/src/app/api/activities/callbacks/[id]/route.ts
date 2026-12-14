@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
+import { getAccessScope, activityTargetAllowed } from '@/lib/access-scope';
 import { updateCallback, deleteCallback } from '@/lib/activities-service';
 
 export const dynamic = 'force-dynamic';
@@ -13,6 +14,9 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
 
+    if (!activityTargetAllowed(getAccessScope(user), body)) {
+      return NextResponse.json({ error: 'Non hai accesso a questa scheda' }, { status: 403 });
+    }
     const updated = await updateCallback(id, body, user);
     if (!updated) {
       return NextResponse.json({ error: 'Richiamata non trovata' }, { status: 404 });

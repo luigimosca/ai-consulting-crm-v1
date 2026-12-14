@@ -24,6 +24,11 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/login?redirect=${encodeURIComponent(back)}`);
   }
 
+  // Accesso limitato: la sincronizzazione della rubrica è riservata al team interno
+  if (user.limitedAccess) {
+    return NextResponse.redirect(`${origin}/crm/contacts`);
+  }
+
   const config = getGoogleConfig();
   if (!config) {
     return NextResponse.redirect(`${origin}${back}${back.includes('?') ? '&' : '?'}googleContacts=not_configured`);

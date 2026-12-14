@@ -48,6 +48,9 @@ export async function POST(
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autenticato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json(
       { error: error.message || 'Errore durante la gestione della risposta alla recensione' },
       { status: 500 }

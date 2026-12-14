@@ -11,6 +11,7 @@
 // Gli indirizzi delle API si possono cambiare con GOOGLE_PEOPLE_API_BASE e
 // GOOGLE_OAUTH_TOKEN_URL (usati solo nei test, con un server finto).
 
+import { getAccessScope, scopeAllows } from '@/lib/access-scope';
 import crypto from 'crypto';
 import {
   db,
@@ -678,6 +679,9 @@ export function scheduleGoogleContactSync(entityType: EntityType, entityId: stri
     return;
   }
   for (const conn of conns) {
+    // Accesso limitato: in rubrica vanno solo le schede assegnate
+    const scope = getAccessScope({ userId: conn.userId });
+    if (scope && !scopeAllows(scope, entityType, entityId)) continue;
     void enqueue(conn.userId, async () => {
       try {
         await syncEntityForConnection(conn, entityType, entityId);
@@ -699,10 +703,11 @@ export async function syncAllForUser(userId: string): Promise<SyncSummary> {
   return enqueue(userId, async () => {
     const summary: SyncSummary = { created: 0, linked: 0, updated: 0, unchanged: 0, skipped: 0, failed: 0, errors: [] };
     await loadPeople(conn, true);
+    const scope = getAccessScope({ userId });
     const items: Array<[EntityType, string]> = [
       ...db.select({ id: leads.id }).from(leads).all().map((l) => ['lead', l.id] as [EntityType, string]),
       ...db.select({ id: companies.id }).from(companies).all().map((c) => ['company', c.id] as [EntityType, string]),
-    ];
+    ].filter(([type, id]) => !scope || scopeAllows(scope, type, id));
     for (const [type, id] of items) {
       try {
         const r = await syncEntityForConnection(conn, type, id);

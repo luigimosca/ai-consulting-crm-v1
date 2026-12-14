@@ -71,6 +71,7 @@ export async function PATCH(
       role: body.role,
       status: body.status,
       password: body.password,
+      limitedAccess: typeof body.limitedAccess === 'boolean' ? body.limitedAccess : undefined,
     });
 
     return NextResponse.json({ success: true, user: updated });

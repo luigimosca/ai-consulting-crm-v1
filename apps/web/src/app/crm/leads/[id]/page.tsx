@@ -1,5 +1,6 @@
 'use client';
 
+import { useLimitedAccess } from '@/components/crm/AccessContext';
 import React, { useState, useEffect, use } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -18,6 +19,7 @@ import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
 import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
 import { LeadPartnerSection } from '@/components/crm/LeadPartnerSection';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
+import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
 import { CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 import { generateOutreachMessage } from '@ai-crm/ai';
 import {
@@ -163,6 +165,7 @@ export default function LeadDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const router = useRouter();
+  const limited = useLimitedAccess();
   const { id } = use(params);
 
   const [lead, setLead] = useState<any>(null);
@@ -625,14 +628,14 @@ export default function LeadDetailPage({
       {/* Top Breadcrumb & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <Link
-          href="/crm/leads"
+          href={limited ? '/crm/contacts' : '/crm/leads'}
           className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Torna alla lista lead</span>
+          <span>{limited ? 'Torna alla rubrica' : 'Torna alla lista lead'}</span>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={limited ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
           <Button
             variant="primary"
             size="sm"
@@ -738,10 +741,13 @@ export default function LeadDetailPage({
         <LeadDealPanel lead={lead} onLeadChange={setLead} />
 
         {/* Partner e segnalazioni */}
-        <LeadPartnerSection lead={lead} onLeadChange={setLead} />
+        {!limited && <LeadPartnerSection lead={lead} onLeadChange={setLead} />}
 
         {/* Documenti: presentazioni, offerte, brochure */}
         <EntityDocumentsPanel entityType="lead" entityId={lead.id} />
+
+        {/* Chi può vedere la scheda (collaboratori con accesso limitato) */}
+        <EntityAccessSection entityType="lead" entityId={lead.id} />
 
         {/* Contact Info Pills Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-xs">
@@ -1055,6 +1061,7 @@ export default function LeadDetailPage({
 
         <button
           type="button"
+          hidden={limited}
           onClick={() => setActiveTab('quotes')}
           className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
             activeTab === 'quotes'
@@ -1073,6 +1080,7 @@ export default function LeadDetailPage({
 
         <button
           type="button"
+          hidden={limited}
           onClick={() => setActiveTab('marketing')}
           className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
             activeTab === 'marketing'

@@ -27,6 +27,9 @@ export async function POST(
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autenticato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     if (error?.message?.includes('FORBIDDEN')) {
       return NextResponse.json({ error: 'Accesso negato: non sei autorizzato a rifiutare richieste per questo progetto' }, { status: 403 });
     }

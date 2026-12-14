@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { db, companies, projects, orders, quotes, leads, users } from '@ai-crm/db';
-import { eq, desc } from 'drizzle-orm';
+import { db, companies, projects, orders, quotes, leads, users, entityCollaborators } from '@ai-crm/db';
+import { and, eq, desc } from 'drizzle-orm';
+import { getAccessScope } from '@/lib/access-scope';
 import { requireAuth } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
@@ -67,16 +68,21 @@ export async function GET(
       .orderBy(desc(quotes.createdAt))
       .all();
 
+    // Accesso limitato: solo i suoi progetti, niente commesse né preventivi (importi)
+    const scope = getAccessScope(user);
     return NextResponse.json({
       success: true,
       company,
-      projects: relatedProjects,
-      orders: relatedOrders,
-      quotes: relatedQuotes,
+      projects: scope ? relatedProjects.filter((p) => scope.projectIds.has(p.id)) : relatedProjects,
+      orders: scope ? [] : relatedOrders,
+      quotes: scope ? [] : relatedQuotes,
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
+    }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
     }
     return NextResponse.json(
       { error: error?.message || 'Errore recupero dettaglio azienda' },
@@ -146,6 +152,9 @@ export async function PATCH(
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
     }
+    if (error?.message === 'FORBIDDEN') {
+      return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+    }
     return NextResponse.json(
       { error: error?.message || 'Errore aggiornamento azienda' },
       { status: 500 }
@@ -179,6 +188,7 @@ export async function DELETE(
       );
     }
 
+    db.delete(entityCollaborators).where(and(eq(entityCollaborators.entityType, 'company'), eq(entityCollaborators.entityId, id))).run();
     db.delete(companies).where(eq(companies.id, id)).run();
 
     await logActivity({

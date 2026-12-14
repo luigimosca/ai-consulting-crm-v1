@@ -3,6 +3,7 @@ import { requireApiUser } from '@/lib/auth';
 import { db, leads, companies, decisionMakers, quotes, orders, projects, googleContactLinks } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { normalizePhone } from '@/lib/google-contacts';
+import { getAccessScope } from '@/lib/access-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -148,6 +149,14 @@ export async function GET() {
       inGoogle: linked.has(`company:${c.id}`),
     });
     remember(c.phone, c.email);
+  }
+
+  // Accesso limitato: solo le schede assegnate
+  const scope = getAccessScope(user);
+  if (scope) {
+    const visible = contacts.filter((c) => (c.leadId ? scope.leadIds.has(c.leadId) : !!c.companyId && scope.companyIds.has(c.companyId)));
+    contacts.length = 0;
+    contacts.push(...visible);
   }
 
   contacts.sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));

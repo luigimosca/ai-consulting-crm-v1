@@ -56,7 +56,12 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/crm', request.url));
   }
 
-  return NextResponse.next();
+  // Percorso e metodo per il controllo "accesso limitato" (requireAuth/requireApiUser).
+  // Sempre sovrascritti qui: il browser non può falsificarli.
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-crm-path', pathname);
+  requestHeaders.set('x-crm-method', request.method);
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {
