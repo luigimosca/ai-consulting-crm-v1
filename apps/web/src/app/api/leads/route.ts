@@ -4,6 +4,7 @@ import { db, leads, demoRequests, websiteAnalysis, decisionMakers, quotes, users
 import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
+import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,6 +65,18 @@ export async function GET(request: Request) {
     }
     const userNames = new Map(db.select({ id: users.id, name: users.name }).from(users).all().map((u) => [u.id, u.name]));
 
+    // Partner: chi ci ha segnalato il prospect e quanti clienti ci ha portato
+    const leadById = new Map(allLeads.map((l) => [l.id, l]));
+    const referrals = new Map<string, { count: number; won: number; value: number }>();
+    for (const l of allLeads) {
+      if (!l.referredByLeadId) continue;
+      const r = referrals.get(l.referredByLeadId) || { count: 0, won: 0, value: 0 };
+      r.count += 1;
+      if (l.status === 'convertito') r.won += 1;
+      if (l.status !== 'perso') r.value += l.estimatedValue ?? quotesByLead.get(l.id)?.openValue ?? 0;
+      referrals.set(l.referredByLeadId, r);
+    }
+
     const enrichedLeads = allLeads.map((l) => {
       const w = analysisByLead.get(l.id);
       const dm = dmByLead.get(l.id);
@@ -91,6 +104,11 @@ export async function GET(request: Request) {
       return {
         ...l,
         ownerName: l.ownerId ? userNames.get(l.ownerId) || null : null,
+        referredByName: l.referredByLeadId ? leadById.get(l.referredByLeadId)?.companyName || null : null,
+        referredByContact: l.referredByLeadId ? leadById.get(l.referredByLeadId)?.contactName || null : null,
+        referralsCount: referrals.get(l.id)?.count || 0,
+        referralsWon: referrals.get(l.id)?.won || 0,
+        referralsValue: referrals.get(l.id)?.value || 0,
         quotesCount: quotesByLead.get(l.id)?.count || 0,
         openQuotesValue: quotesByLead.get(l.id)?.openValue || 0,
         acceptedQuotesValue: quotesByLead.get(l.id)?.accepted || 0,
@@ -169,6 +187,8 @@ export async function POST(request: Request) {
       nextActionDate,
       estimatedValue,
       ownerId,
+      leadType,
+      referredByLeadId,
     } = body;
 
     if (!companyName) {
@@ -195,6 +215,13 @@ export async function POST(request: Request) {
       });
     }
 
+    if (leadType !== undefined && !['prospect', 'partner'].includes(leadType)) {
+      return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 });
+    }
+    if (referredByLeadId && !db.select({ id: leads.id }).from(leads).where(eq(leads.id, referredByLeadId)).get()) {
+      return NextResponse.json({ error: 'Il contatto che ha segnalato il prospect non esiste' }, { status: 400 });
+    }
+
     // Calculate score
     const scoreResult = calculateScore({
       sector,
@@ -211,7 +238,9 @@ export async function POST(request: Request) {
       id: newLeadId,
       companyName,
       website: website || null,
-      source: source as 'sito' | 'maps' | 'directory' | 'referral',
+      source: (referredByLeadId && !body.source ? 'referral' : source) as 'sito' | 'maps' | 'directory' | 'referral',
+      leadType: (leadType || 'prospect') as 'prospect' | 'partner',
+      referredByLeadId: referredByLeadId || null,
       sector: sector as any,
       score: scoreResult.total,
       status: 'nuovo' as const,
@@ -235,6 +264,7 @@ export async function POST(request: Request) {
 
     db.insert(leads).values(newLead).run();
     if (newLead.nextActionDate) syncLeadNextStepCallback(newLeadId, auth.userId);
+    scheduleGoogleContactSync('lead', newLeadId);
 
     // Il cliente (azienda) nasce solo con "Converti in azienda" o all'accettazione di un preventivo,
     // così Prospect e Clienti non si duplicano.

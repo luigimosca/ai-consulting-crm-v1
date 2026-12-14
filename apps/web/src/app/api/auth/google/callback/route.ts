@@ -3,6 +3,7 @@ import { db, users } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { COOKIE_NAME, createSessionToken, getCurrentUser } from '@/lib/auth';
 import { hasCalendarScope, saveConnection } from '@/lib/google-calendar';
+import { hasContactsScope, saveContactsConnection, syncAllForUser } from '@/lib/google-contacts';
 import {
   GOOGLE_STATE_COOKIE,
   exchangeCode,
@@ -49,6 +50,10 @@ export async function GET(request: Request) {
   // Linking Google Calendar (user already signed in to the CRM).
   if (saved?.purpose === 'calendar') {
     return handleCalendarLink(request, url, origin, saved);
+  }
+  // Linking Google Contatti (user already signed in to the CRM).
+  if (saved?.purpose === 'contacts') {
+    return handleContactsLink(request, url, origin, saved);
   }
 
   const config = getGoogleConfig();
@@ -155,5 +160,59 @@ async function handleCalendarLink(
     console.error('Google Calendar link save error:', error);
     return done('failed');
   }
+  return done('connected');
+}
+
+async function handleContactsLink(
+  request: Request,
+  url: URL,
+  origin: string,
+  saved: GoogleOAuthState
+): Promise<NextResponse> {
+  const done = (result: string) => {
+    const res = NextResponse.redirect(`${origin}${saved.redirect}${saved.redirect.includes('?') ? '&' : '?'}googleContacts=${result}`);
+    res.cookies.set(GOOGLE_STATE_COOKIE, '', { path: '/api/auth/google', maxAge: 0 });
+    return res;
+  };
+
+  const config = getGoogleConfig();
+  if (!config) return done('not_configured');
+  if (url.searchParams.get('error')) return done('cancelled');
+
+  const code = url.searchParams.get('code');
+  const returnedState = url.searchParams.get('state');
+  if (!code || !returnedState || !safeEqual(returnedState, saved.state)) return done('state');
+
+  const current = await getCurrentUser();
+  if (!current || current.status === 'inactive' || !saved.userId || current.userId !== saved.userId) {
+    return done('session');
+  }
+
+  let result;
+  try {
+    result = await exchangeCode(config, code, getRedirectUri(request), saved);
+  } catch (error) {
+    console.error('Google Contatti link error:', error);
+    return done('failed');
+  }
+
+  // L'utente può togliere la spunta al permesso sui contatti nella schermata di Google
+  if (!hasContactsScope(result.tokens.scope)) return done('scope');
+
+  try {
+    saveContactsConnection(current.userId, {
+      googleEmail: result.identity.email,
+      refreshToken: result.tokens.refreshToken,
+      accessToken: result.tokens.accessToken,
+      expiresIn: result.tokens.expiresIn,
+      scope: result.tokens.scope,
+    });
+  } catch (error) {
+    console.error('Google Contatti link save error:', error);
+    return done('failed');
+  }
+
+  // Prima sincronizzazione in sottofondo: la pagina mostra l'avanzamento
+  void syncAllForUser(current.userId).catch((error) => console.warn('Google Contatti: prima sincronizzazione non riuscita:', error));
   return done('connected');
 }

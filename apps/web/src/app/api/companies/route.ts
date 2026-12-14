@@ -3,6 +3,7 @@ import { db, companies, projects, orders, quotes, users, leads } from '@ai-crm/d
 import { eq, desc, like } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
+import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 
 export const dynamic = 'force-dynamic';
 
@@ -199,6 +200,7 @@ export async function POST(request: Request) {
     };
 
     db.insert(companies).values(newCompany).run();
+    scheduleGoogleContactSync('company', companyId);
 
     await logActivity({
       entityType: 'company',

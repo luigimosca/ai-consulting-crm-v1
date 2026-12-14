@@ -42,6 +42,10 @@ export const leads = sqliteTable('leads', {
   ownerId: text('owner_id'),
   lostReason: text('lost_reason'),
   lastContactAt: text('last_contact_at'),
+  // 'partner' = chi ci porta clienti (agenzie, consulenti): non è una vendita da chiudere
+  leadType: text('lead_type', { enum: ['prospect', 'partner'] }).notNull().default('prospect'),
+  // Prospect segnalato da un partner (o da un altro lead)
+  referredByLeadId: text('referred_by_lead_id'),
   phone: text('phone'),
   email: text('email'),
   address: text('address'),
@@ -1494,6 +1498,52 @@ export const googleCalendarConnections = sqliteTable('google_calendar_connection
 });
 
 export type GoogleCalendarConnection = typeof googleCalendarConnections.$inferSelect;
+
+// Google Contatti per utente CRM (refresh token cifrato, come per Google Calendar).
+export const googleContactsConnections = sqliteTable('google_contacts_connections', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  googleEmail: text('google_email').notNull(),
+  refreshTokenEnc: text('refresh_token_enc').notNull(),
+  accessTokenEnc: text('access_token_enc'),
+  accessTokenExpiresAt: text('access_token_expires_at'),
+  scope: text('scope'),
+  contactGroupResourceName: text('contact_group_resource_name'),
+  status: text('status', { enum: ['active', 'revoked'] }).notNull().default('active'),
+  lastError: text('last_error'),
+  lastSyncAt: text('last_sync_at'),
+  lastSyncSummary: text('last_sync_summary'),
+  connectedAt: text('connected_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export type GoogleContactsConnection = typeof googleContactsConnections.$inferSelect;
+
+// Legame tra un prospect/cliente del CRM e il contatto nella rubrica Google di un utente.
+export const googleContactLinks = sqliteTable(
+  'google_contact_links',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    entityType: text('entity_type', { enum: ['lead', 'company'] }).notNull(),
+    entityId: text('entity_id').notNull(),
+    resourceName: text('resource_name').notNull(),
+    etag: text('etag'),
+    syncedHash: text('synced_hash'),
+    syncedPhone: text('synced_phone'),
+    syncedEmail: text('synced_email'),
+    // 1 = contatto creato dal CRM (nome gestito dal CRM); 0 = contatto che era già in rubrica (nome non toccato)
+    createdByCrm: integer('created_by_crm').notNull().default(1),
+    syncedAt: text('synced_at').notNull(),
+  },
+  (table) => ({
+    entityIdx: uniqueIndex('google_contact_links_entity_idx').on(table.userId, table.entityType, table.entityId),
+    resourceIdx: index('google_contact_links_resource_idx').on(table.userId, table.resourceName),
+  })
+);
+
+export type GoogleContactLink = typeof googleContactLinks.$inferSelect;
 
 export const crmCallbacks = sqliteTable(
   'crm_callbacks',

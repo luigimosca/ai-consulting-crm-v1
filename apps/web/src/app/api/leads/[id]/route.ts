@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
+import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 import { 
   db, 
   leads, 
@@ -13,10 +14,34 @@ import {
   reviewsSignals, 
   growthSignals, 
   enrichmentSources, 
-  chatMessages 
+  chatMessages,
+  googleContactLinks
 } from '@ai-crm/db';
-import { eq, desc } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
+
+/** Partner: chi ha segnalato il lead e quali prospect ha portato lui. */
+function withReferrals(lead: typeof leads.$inferSelect) {
+  const referrer = lead.referredByLeadId
+    ? db
+        .select({ id: leads.id, companyName: leads.companyName, contactName: leads.contactName, leadType: leads.leadType })
+        .from(leads)
+        .where(eq(leads.id, lead.referredByLeadId))
+        .get() || null
+    : null;
+  const referrals = db
+    .select({
+      id: leads.id,
+      companyName: leads.companyName,
+      contactName: leads.contactName,
+      status: leads.status,
+      estimatedValue: leads.estimatedValue,
+    })
+    .from(leads)
+    .where(eq(leads.referredByLeadId, lead.id))
+    .all();
+  return { ...lead, referrer, referrals };
+}
 
 export async function GET(
   request: Request,
@@ -62,7 +87,7 @@ export async function GET(
     }
 
     return NextResponse.json({
-      lead,
+      lead: withReferrals(lead),
       enrichment: parsedEnrichment,
       demoRequests: demos,
     });
@@ -129,6 +154,24 @@ export async function PATCH(
     if (body.ownerId !== undefined) updates.ownerId = clean(body.ownerId);
     if (body.lostReason !== undefined) updates.lostReason = clean(body.lostReason);
     if (body.lastContactAt !== undefined) updates.lastContactAt = clean(body.lastContactAt);
+    if (body.leadType !== undefined) {
+      if (!['prospect', 'partner'].includes(body.leadType)) {
+        return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 });
+      }
+      updates.leadType = body.leadType;
+    }
+    if (body.referredByLeadId !== undefined) {
+      const ref = clean(body.referredByLeadId);
+      if (ref) {
+        if (ref === id) return NextResponse.json({ error: 'Un contatto non può segnalare se stesso' }, { status: 400 });
+        const referrer = db.select({ id: leads.id, referredByLeadId: leads.referredByLeadId }).from(leads).where(eq(leads.id, ref)).get();
+        if (!referrer) return NextResponse.json({ error: 'Il contatto che ha segnalato non esiste' }, { status: 400 });
+        if (referrer.referredByLeadId === id) {
+          return NextResponse.json({ error: 'Questo contatto è già stato segnalato da questo prospect' }, { status: 400 });
+        }
+      }
+      updates.referredByLeadId = ref;
+    }
     // Passare a "contattato" registra il contatto; uscire da "perso" azzera il motivo
     if (status === 'in_contatto' && lead.status !== 'in_contatto' && body.lastContactAt === undefined) {
       updates.lastContactAt = new Date().toISOString();
@@ -146,9 +189,12 @@ export async function PATCH(
     ) {
       syncLeadNextStepCallback(id, auth.userId);
     }
+    if (['companyName', 'contactName', 'contactRole', 'phone', 'email', 'city', 'website'].some((k) => body[k] !== undefined)) {
+      scheduleGoogleContactSync('lead', id);
+    }
 
     const updatedLead = db.select().from(leads).where(eq(leads.id, id)).get();
-    return NextResponse.json({ success: true, lead: updatedLead });
+    return NextResponse.json({ success: true, lead: updatedLead ? withReferrals(updatedLead) : updatedLead });
   } catch (error) {
     console.error('Error updating lead:', error);
     return NextResponse.json({ error: 'Errore nell aggiornamento del lead' }, { status: 500 });
@@ -181,6 +227,10 @@ export async function DELETE(
       console.warn('Cascade delete note:', cascadeErr);
     }
 
+    // I prospect segnalati da questo contatto restano, senza più il riferimento
+    db.update(leads).set({ referredByLeadId: null }).where(eq(leads.referredByLeadId, id)).run();
+    // Il contatto in Google resta: si dimentica solo il collegamento
+    db.delete(googleContactLinks).where(and(eq(googleContactLinks.entityType, 'lead'), eq(googleContactLinks.entityId, id))).run();
     db.delete(leads).where(eq(leads.id, id)).run();
     return NextResponse.json({ success: true });
   } catch (error) {

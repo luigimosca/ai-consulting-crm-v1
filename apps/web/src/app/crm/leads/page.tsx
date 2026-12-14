@@ -18,10 +18,11 @@ import {
 } from '@/components/crm/LeadPipeline';
 import { formatCentsToCurrency, parseInputToCents } from '@/lib/money';
 import { cn } from '@/lib/utils';
-import { Plus, Search, KanbanSquare, List, MapPin, X, Loader2 } from 'lucide-react';
-import { CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
+import { Plus, Search, KanbanSquare, List, MapPin, X, Loader2, BookUser, Handshake } from 'lucide-react';
+import { CALL_LOGGED_EVENT, CallLink } from '@/components/crm/CallTracker';
+import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
 
-type Filter = 'aperti' | 'da_ricontattare' | 'senza_passo' | 'fermi' | 'miei';
+type Filter = 'aperti' | 'da_ricontattare' | 'senza_passo' | 'fermi' | 'miei' | 'partner';
 type View = 'pipeline' | 'elenco';
 
 const SECTORS = [
@@ -54,6 +55,8 @@ const emptyForm = {
   nextAction: 'Chiamare',
   nextActionDate: '',
   notes: '',
+  leadType: 'prospect' as 'prospect' | 'partner',
+  referredByLeadId: '',
 };
 
 const fieldCls =
@@ -75,6 +78,7 @@ export default function LeadsPage() {
   const [form, setForm] = useState(emptyForm);
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isContactsOpen, setIsContactsOpen] = useState(false);
   const today = romeToday();
 
   const fetchLeads = useCallback(async (silent = false) => {
@@ -106,6 +110,8 @@ export default function LeadsPage() {
       .catch(() => {});
     const saved = localStorage.getItem('leads.view');
     if (saved === 'pipeline' || saved === 'elenco') setView(saved);
+    // Ritorno dal collegamento con Google: riapre il pannello con l'esito
+    if (new URLSearchParams(window.location.search).has('googleContacts')) setIsContactsOpen(true);
   }, [fetchLeads]);
 
   const changeView = (v: View) => {
@@ -162,6 +168,7 @@ export default function LeadsPage() {
           estimatedValue: form.estimatedValue ? parseInputToCents(form.estimatedValue) : null,
           nextAction: form.nextActionDate ? form.nextAction || 'Ricontattare' : null,
           nextActionDate: form.nextActionDate || null,
+          referredByLeadId: form.referredByLeadId || null,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -182,7 +189,7 @@ export default function LeadsPage() {
 
   /* ---------------- filtri ---------------- */
 
-  const searched = useMemo(() => {
+  const searchedAll = useMemo(() => {
     const q = search.trim().toLowerCase();
     return leads.filter(
       (l) =>
@@ -194,6 +201,17 @@ export default function LeadsPage() {
           l.email?.toLowerCase().includes(q))
     );
   }, [leads, search, sector]);
+  // I partner non sono trattative: stanno nel loro filtro, fuori dalla bacheca
+  const searched = useMemo(() => searchedAll.filter((l) => l.leadType !== 'partner'), [searchedAll]);
+  const partnerLeads = useMemo(() => searchedAll.filter((l) => l.leadType === 'partner'), [searchedAll]);
+  const partnerOptions = useMemo(
+    () =>
+      leads
+        .filter((l) => l.leadType === 'partner')
+        .map((l) => ({ id: l.id, companyName: l.companyName, contactName: l.contactName }))
+        .sort((a, b) => a.companyName.localeCompare(b.companyName, 'it')),
+    [leads]
+  );
 
   const openLeads = useMemo(() => searched.filter((l) => isOpenStage(l.status)), [searched]);
   const isDue = (l: PipelineLead) => ['overdue', 'today'].includes(nextStepState(l.nextActionDate, today));
@@ -203,6 +221,7 @@ export default function LeadsPage() {
     senza_passo: openLeads.filter((l) => !l.nextActionDate).length,
     fermi: openLeads.filter((l) => isStale(l, today)).length,
     miei: searched.filter((l) => meId && l.ownerId === meId).length,
+    partner: partnerLeads.length,
   };
 
   const visible = useMemo(() => {
@@ -231,6 +250,7 @@ export default function LeadsPage() {
     { key: 'senza_passo', label: 'Senza prossimo passo' },
     { key: 'fermi', label: 'Fermi da 14+ giorni' },
     { key: 'miei', label: 'Seguiti da me' },
+    { key: 'partner', label: 'Partner' },
   ];
 
   return (
@@ -252,7 +272,14 @@ export default function LeadsPage() {
             </button>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsContactsOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
+          >
+            <BookUser className="h-4 w-4" /> Google Contatti
+          </button>
           <Link
             href="/crm/lead-gen"
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800"
@@ -355,6 +382,8 @@ export default function LeadsPage() {
         <div className="flex items-center gap-2 py-16 text-slate-300">
           <Loader2 className="h-5 w-5 animate-spin" /> Caricamento prospect…
         </div>
+      ) : filter === 'partner' ? (
+        <PartnerList partners={partnerLeads} />
       ) : view === 'pipeline' ? (
         <LeadPipelineBoard leads={visible} today={today} onMove={handleMove} onNextStep={setNextStepLead} />
       ) : (
@@ -383,11 +412,18 @@ export default function LeadsPage() {
         }}
       />
 
+      <GoogleContactsPanel
+        isOpen={isContactsOpen}
+        onClose={() => setIsContactsOpen(false)}
+        partners={partnerOptions}
+        onImported={() => fetchLeads(true)}
+      />
+
       {/* Nuovo prospect */}
       <Dialog
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
-        title="Nuovo prospect"
+        title={form.leadType === 'partner' ? 'Nuovo partner' : 'Nuovo prospect'}
         description="Bastano il nome e un modo per ricontattarlo. Il resto si completa dopo."
         size="2xl"
       >
@@ -397,6 +433,29 @@ export default function LeadsPage() {
               {createError}
             </div>
           )}
+          <div role="radiogroup" aria-label="Tipo di contatto" className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { key: 'prospect', label: 'Prospect', hint: 'Un possibile cliente' },
+                { key: 'partner', label: 'Partner', hint: 'Ci porta clienti (agenzia, consulente…)' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="radio"
+                aria-checked={form.leadType === t.key}
+                onClick={() => setForm({ ...form, leadType: t.key, ...(t.key === 'partner' ? { referredByLeadId: '' } : {}) })}
+                className={cn(
+                  'rounded-lg border px-3 py-2 text-left',
+                  form.leadType === t.key ? 'border-blue-500 bg-blue-500/15' : 'border-slate-700 hover:bg-slate-800'
+                )}
+              >
+                <span className="block text-sm font-medium text-slate-100">{t.label}</span>
+                <span className="block text-xs text-slate-400">{t.hint}</span>
+              </button>
+            ))}
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label htmlFor="nl-company" className={labelCls}>
@@ -492,6 +551,30 @@ export default function LeadsPage() {
                 ))}
               </select>
             </div>
+            {form.leadType === 'prospect' && (
+              <div className="sm:col-span-2">
+                <label htmlFor="nl-referrer" className={labelCls}>
+                  Segnalato da
+                </label>
+                <select
+                  id="nl-referrer"
+                  value={form.referredByLeadId}
+                  onChange={(e) => setForm({ ...form, referredByLeadId: e.target.value, ...(e.target.value ? { source: 'referral' } : {}) })}
+                  className={fieldCls}
+                >
+                  <option value="">Nessuno</option>
+                  {partnerOptions.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.companyName}
+                      {p.contactName ? ` · ${p.contactName}` : ''}
+                    </option>
+                  ))}
+                </select>
+                {!partnerOptions.length && (
+                  <p className="mt-1 text-xs text-slate-400">Crea prima il partner (es. l’agenzia) scegliendo “Partner” qui sopra.</p>
+                )}
+              </div>
+            )}
             <div>
               <label htmlFor="nl-source" className={labelCls}>
                 Da dove arriva
@@ -549,11 +632,63 @@ export default function LeadsPage() {
               disabled={isSubmitting}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-60"
             >
-              {isSubmitting ? 'Salvo…' : 'Salva prospect'}
+              {isSubmitting ? 'Salvo…' : form.leadType === 'partner' ? 'Salva partner' : 'Salva prospect'}
             </button>
           </div>
         </form>
       </Dialog>
+    </div>
+  );
+}
+
+/* ---------------- Partner ---------------- */
+
+function PartnerList({ partners }: { partners: Array<PipelineLead & LeadItem> }) {
+  if (!partners.length) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-300">
+        <Handshake className="mx-auto mb-2 h-6 w-6 text-slate-400" />
+        Nessun partner ancora. Un partner è chi ti porta clienti, per esempio un’agenzia di comunicazione:
+        crealo con “Nuovo prospect” scegliendo “Partner”, poi indicalo in “Segnalato da” sui prospect che ti presenta.
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {partners.map((p) => (
+        <div key={p.id} className="flex flex-col gap-2 rounded-xl border border-slate-700 bg-slate-900 p-4">
+          <div className="flex items-start justify-between gap-2">
+            <Link href={`/crm/leads/${p.id}`} className="min-w-0">
+              <h3 className="truncate font-semibold text-slate-50 hover:text-blue-300">{p.companyName}</h3>
+              <p className="truncate text-sm text-slate-300">
+                {[p.contactName, p.contactRole, p.city].filter(Boolean).join(' · ') || '—'}
+              </p>
+            </Link>
+            <span className="shrink-0 rounded-full bg-violet-500/20 px-2 py-0.5 text-xs text-violet-200">Partner</span>
+          </div>
+          <p className="text-sm text-slate-200">
+            {p.referralsCount ? (
+              <>
+                Ci ha portato <strong>{p.referralsCount}</strong> prospect
+                {p.referralsWon ? <>, {p.referralsWon} diventati clienti</> : null}
+                {p.referralsValue ? <> · in gioco {formatCentsToCurrency(p.referralsValue)}</> : null}
+              </>
+            ) : (
+              <span className="text-slate-400">Nessun prospect segnalato per ora</span>
+            )}
+          </p>
+          <div className="mt-auto flex flex-wrap gap-2 pt-1 text-sm">
+            {p.phone && (
+              <CallLink phone={p.phone} leadId={p.id} name={p.contactName || p.companyName} className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-100 hover:bg-slate-800">
+                Chiama
+              </CallLink>
+            )}
+            <Link href={`/crm/leads/${p.id}`} className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-100 hover:bg-slate-800">
+              Apri scheda
+            </Link>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

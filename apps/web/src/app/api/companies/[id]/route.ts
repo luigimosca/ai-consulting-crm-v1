@@ -3,6 +3,7 @@ import { db, companies, projects, orders, quotes, leads, users } from '@ai-crm/d
 import { eq, desc } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
+import { scheduleGoogleContactSync } from '@/lib/google-contacts';
 
 export const dynamic = 'force-dynamic';
 
@@ -129,6 +130,7 @@ export async function PATCH(
     if (body.fieldSources !== undefined) updateData.fieldSourcesJson = typeof body.fieldSources === 'string' ? body.fieldSources : JSON.stringify(body.fieldSources);
 
     db.update(companies).set(updateData).where(eq(companies.id, id)).run();
+    scheduleGoogleContactSync('company', id);
 
     await logActivity({
       entityType: 'company',

@@ -100,6 +100,13 @@ export interface PipelineLead {
   createdAt: string;
   quotesCount?: number;
   openQuotesValue?: number;
+  leadType?: 'prospect' | 'partner';
+  referredByLeadId?: string | null;
+  referredByName?: string | null;
+  referredByContact?: string | null;
+  referralsCount?: number;
+  referralsWon?: number;
+  referralsValue?: number;
 }
 
 /** Ultima volta che il lead si è mosso: contatto registrato o modifica. */
@@ -439,6 +446,9 @@ function LeadCard({
             <p className="truncate text-xs text-slate-300">
               {lead.contactName ? `${lead.contactName}${lead.contactRole ? ` · ${lead.contactRole}` : ''}` : lead.city}
             </p>
+          )}
+          {lead.referredByName && (
+            <p className="truncate text-xs text-violet-300">Tramite {lead.referredByName}</p>
           )}
         </Link>
         {lead.ownerName && (

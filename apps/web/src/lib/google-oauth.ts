@@ -50,12 +50,13 @@ function base64url(buf: Buffer): string {
 }
 
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+export const GOOGLE_CONTACTS_SCOPE = 'https://www.googleapis.com/auth/contacts';
 
 /**
  * 'login' signs the user into the CRM; 'calendar' links the Google Calendar of
  * the already signed-in user `userId` (offline access, refresh token).
  */
-export type GoogleOAuthPurpose = 'login' | 'calendar';
+export type GoogleOAuthPurpose = 'login' | 'calendar' | 'contacts';
 
 export interface GoogleOAuthState {
   state: string;
@@ -106,6 +107,12 @@ export function buildAuthorizationUrl(
     params.set('include_granted_scopes', 'true');
     params.set('prompt', 'consent select_account');
   }
+  if (s.purpose === 'contacts') {
+    params.set('scope', `openid email ${GOOGLE_CONTACTS_SCOPE}`);
+    params.set('access_type', 'offline');
+    params.set('include_granted_scopes', 'true');
+    params.set('prompt', 'consent select_account');
+  }
   if (options?.loginHint) params.set('login_hint', options.loginHint);
   return `${GOOGLE_AUTH_URL}?${params.toString()}`;
 }
@@ -120,7 +127,8 @@ export function parseOAuthState(raw: string | undefined): GoogleOAuthState | nul
       typeof parsed?.verifier === 'string' &&
       typeof parsed?.redirect === 'string'
     ) {
-      const purpose: GoogleOAuthPurpose = parsed.purpose === 'calendar' ? 'calendar' : 'login';
+      const purpose: GoogleOAuthPurpose =
+        parsed.purpose === 'calendar' ? 'calendar' : parsed.purpose === 'contacts' ? 'contacts' : 'login';
       return {
         state: parsed.state,
         nonce: parsed.nonce,
