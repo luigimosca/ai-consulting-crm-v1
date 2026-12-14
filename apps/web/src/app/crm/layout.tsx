@@ -2,6 +2,7 @@ import React from 'react';
 import { Sidebar } from '@/components/crm/Sidebar';
 import { getCurrentUser } from '@/lib/auth';
 import { CallLogHost } from '@/components/crm/CallTracker';
+import { InstallApp } from '@/components/crm/InstallApp';
 
 export default async function CrmLayout({
   children,
@@ -22,6 +23,7 @@ export default async function CrmLayout({
         </div>
       </main>
       {user && <CallLogHost />}
+      {user && <InstallApp />}
     </div>
   );
 }
