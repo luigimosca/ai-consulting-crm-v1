@@ -55,6 +55,7 @@ export async function GET(request: Request) {
         updatedAt: tasks.updatedAt,
         projectCode: projects.code,
         projectTitle: projects.title,
+        projectStatus: projects.status,
         orderId: projects.orderId,
       })
       .from(tasks)
@@ -75,9 +76,16 @@ export async function GET(request: Request) {
       .leftJoin(users, eq(taskAssignments.userId, users.id))
       .all();
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
 
-    let enriched = allTasks.map((t) => {
+    // Only tasks of projects the user can see (admins see everything).
+    const visibleProjects = new Map<string, boolean>();
+    const canSee = (pid: string) => {
+      if (!visibleProjects.has(pid)) visibleProjects.set(pid, checkUserProjectAccess(user, pid, 'viewer'));
+      return visibleProjects.get(pid)!;
+    };
+
+    let enriched = allTasks.filter((t) => canSee(t.projectId)).map((t) => {
       const taskAssignees = allAssignments.filter((a) => a.taskId === t.id);
       const isBlocked = isTaskBlocked(t.id);
       const blockedByClient = isTaskBlockedByClient(t.id);
@@ -135,7 +143,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, tasks: enriched });
+    return NextResponse.json({ success: true, today: todayStr, currentUserId: user.userId, tasks: enriched });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });

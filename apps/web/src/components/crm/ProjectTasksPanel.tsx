@@ -27,7 +27,7 @@ export const TASK_STATUS_OPTIONS = [
   { value: 'completato', label: 'Completato' },
 ];
 
-const STATUS_STYLES: Record<string, string> = {
+export const STATUS_STYLES: Record<string, string> = {
   da_fare: 'bg-slate-800 text-slate-100 border-slate-600',
   in_corso: 'bg-blue-600/25 text-blue-100 border-blue-500/60',
   in_revisione: 'bg-purple-600/25 text-purple-100 border-purple-500/60',
@@ -35,7 +35,7 @@ const STATUS_STYLES: Record<string, string> = {
   completato: 'bg-emerald-600/25 text-emerald-100 border-emerald-500/60',
 };
 
-const PRIORITY_STYLES: Record<string, { label: string; className: string }> = {
+export const PRIORITY_STYLES: Record<string, { label: string; className: string }> = {
   urgente: { label: 'Urgente', className: 'bg-rose-600 text-white' },
   alta: { label: 'Alta', className: 'bg-amber-500 text-amber-950' },
   media: { label: 'Media', className: 'bg-slate-700 text-slate-100' },
@@ -71,7 +71,7 @@ function todayKeyOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function initials(name?: string | null): string {
+export function initials(name?: string | null): string {
   if (!name) return '?';
   return name
     .split(/\s+/)
