@@ -77,47 +77,21 @@ function formatEventTime(evt: CalendarEvent): string {
  * Google events are plain text, so personal and repeating items stay in the background.
  */
 function MonthEventChip({ evt, onClick }: { evt: CalendarEvent; onClick: () => void }) {
-  const timeStr = evt.allDay ? 'giorno' : formatEventTime(evt);
-  if (evt.eventType === 'google') {
-    return (
-      <button
-        onClick={onClick}
-        title={`${evt.title} (Google Calendar${evt.recurring ? ', ricorrente' : ''})`}
-        className="w-full text-left px-1.5 py-0.5 rounded text-[11px] flex items-center gap-1.5 text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 transition-colors"
-      >
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500/70 flex-shrink-0" />
-        <span className="font-mono text-[10px] text-slate-500 flex-shrink-0">{timeStr}</span>
-        <span className="truncate">{evt.title}</span>
-        {evt.recurring && <Repeat className="h-2.5 w-2.5 flex-shrink-0 text-slate-600" aria-label="ricorrente" />}
-      </button>
-    );
-  }
-  const isAppt = evt.eventType === 'appointment';
-  const isOverdue = evt.status === 'overdue';
+  const timeStr = evt.allDay ? '' : formatEventTime(evt);
   return (
     <button
       onClick={onClick}
-      title={evt.title}
-      className={`w-full text-left px-2 py-1 rounded text-[11px] truncate font-medium flex items-center gap-1.5 border transition-all ${
-        isAppt
-          ? 'bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 border-blue-500/30'
-          : isOverdue
-          ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
-          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/20'
-      }`}
+      title={`${evt.title}${timeStr ? ` · ${timeStr}` : ''}${evt.eventType === 'google' ? ' (Google Calendar)' : ''}`}
+      className={`w-full text-left px-1.5 py-0.5 rounded text-xs leading-4 flex items-center gap-1 transition-colors ${weekEventClasses(evt)}`}
     >
-      {isAppt ? (
-        <Video className="h-3 w-3 flex-shrink-0 text-blue-400" />
-      ) : (
-        <Clock className="h-3 w-3 flex-shrink-0 text-amber-400" />
-      )}
-      <span className="font-mono text-[10px] opacity-75 flex-shrink-0">{timeStr}</span>
-      <span className="truncate">{evt.title}</span>
+      {timeStr && <span className="tabular-nums opacity-90 flex-shrink-0">{timeStr}</span>}
+      <span className="truncate font-semibold">{evt.title}</span>
+      {evt.recurring && <Repeat className="h-3 w-3 flex-shrink-0 opacity-80" aria-label="ricorrente" />}
     </button>
   );
 }
 
-const WEEK_MIN_HOUR_HEIGHT = 36; // px per hour in the week grid
+const WEEK_MIN_HOUR_HEIGHT = 44; // px per hour in the week grid
 const WEEK_MAX_HOUR_HEIGHT = 80;
 const CALENDAR_BOTTOM_GAP = 26; // main padding + border
 
@@ -217,17 +191,16 @@ function layoutDayEvents(dayEvents: CalendarEvent[]): PositionedEvent[] {
   return result;
 }
 
+/** Solid fill with high-contrast text, so titles read like in Google Calendar. */
 function weekEventClasses(evt: CalendarEvent): string {
-  if (evt.eventType === 'google') {
-    return 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-100 border-emerald-500/30';
-  }
-  if (evt.eventType === 'appointment') {
-    return 'bg-blue-600/30 hover:bg-blue-600/45 text-blue-50 border-blue-400/50';
-  }
-  if (evt.status === 'overdue') {
-    return 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border-rose-400/40';
-  }
-  return 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border-amber-400/40';
+  if (evt.eventType === 'google') return 'bg-sky-600 hover:bg-sky-500 text-white';
+  if (evt.eventType === 'appointment') return 'bg-indigo-600 hover:bg-indigo-500 text-white';
+  if (evt.status === 'overdue') return 'bg-rose-600 hover:bg-rose-500 text-white';
+  return 'bg-amber-400 hover:bg-amber-300 text-amber-950';
+}
+
+function formatTimeOfDay(value: string): string {
+  return new Date(value).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 }
 
 /** Seven columns with an hour grid, like the week view of Google Calendar. */
@@ -312,13 +285,13 @@ function WeekView({
         {days.map((day, i) => {
           const isToday = day.key === todayKey;
           return (
-            <div key={day.key} className="py-1.5 flex items-center justify-center gap-2 border-l border-slate-800/60">
+            <div key={day.key} className="py-1.5 flex flex-col items-center border-l border-slate-800">
               <span className={`text-[11px] font-semibold uppercase tracking-wider ${isToday ? 'text-blue-400' : 'text-slate-400'}`}>
                 {WEEKDAY_LABELS[i]}
               </span>
               <span
-                className={`w-7 h-7 rounded-full flex items-center justify-center text-sm font-semibold ${
-                  isToday ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-200'
+                className={`mt-0.5 w-9 h-9 rounded-full flex items-center justify-center text-xl font-medium ${
+                  isToday ? 'bg-blue-600 text-white' : 'text-slate-100'
                 }`}
               >
                 {day.date.getDate()}
@@ -349,7 +322,7 @@ function WeekView({
             {hours.map((h, i) => (
               <div
                 key={h}
-                className="absolute right-2 -translate-y-1/2 text-[10px] font-mono text-slate-500"
+                className="absolute right-2 -translate-y-1/2 text-[11px] text-slate-400 tabular-nums"
                 style={{ top: i * hourHeight }}
               >
                 {i === 0 ? '' : `${String(h).padStart(2, '0')}:00`}
@@ -365,23 +338,24 @@ function WeekView({
                 key={day.key}
                 onClick={(e) => handleColumnClick(day.key, e)}
                 title="Clicca per creare un appuntamento"
-                className={`relative border-l border-slate-800/60 cursor-pointer ${isToday ? 'bg-blue-950/15' : ''}`}
+                className={`relative border-l border-slate-800 cursor-pointer hover:bg-slate-800/20 ${isToday ? 'bg-blue-950/20' : ''}`}
               >
                 {hours.map((h, i) => (
                   <div
                     key={h}
-                    className="absolute inset-x-0 border-t border-slate-800/60"
+                    className="absolute inset-x-0 border-t border-slate-700/50"
                     style={{ top: i * hourHeight }}
-                  >
-                    <div className="border-t border-dashed border-slate-800/30" style={{ marginTop: hourHeight / 2 }} />
-                  </div>
+                  />
                 ))}
 
                 {day.timed.map((item) => {
                   const top = toPx(item.startMin);
                   const height = Math.max(toPx(item.endMin) - top - 2, 18);
                   const width = 100 / item.columns;
-                  const short = height < 36;
+                  const compact = height < 38;
+                  // Title wraps over the lines the block has room for, then the time range.
+                  const titleLines = Math.max(1, Math.floor((height - 24) / 16));
+                  const timeRange = `${formatTimeOfDay(item.evt.startTime)} – ${formatTimeOfDay(item.evt.endTime || item.evt.startTime)}`;
                   return (
                     <button
                       key={item.evt.id}
@@ -389,8 +363,10 @@ function WeekView({
                         e.stopPropagation();
                         onSelectEvent(item.evt);
                       }}
-                      title={`${formatEventTime(item.evt)} · ${item.evt.title}`}
-                      className={`absolute rounded-md border px-1.5 py-0.5 text-left overflow-hidden transition-colors ${weekEventClasses(item.evt)}`}
+                      title={`${item.evt.title}\n${timeRange}${item.evt.targetName ? `\n${item.evt.targetName}` : ''}`}
+                      className={`absolute flex flex-col justify-start rounded-md px-2 text-left overflow-hidden shadow-sm ring-1 ring-slate-950/60 transition-colors ${
+                        compact ? 'py-0.5' : 'py-1'
+                      } ${weekEventClasses(item.evt)}`}
                       style={{
                         top: top + 1,
                         height,
@@ -398,12 +374,24 @@ function WeekView({
                         width: `calc(${width}% - 4px)`,
                       }}
                     >
-                      <div className={`text-[11px] leading-tight ${short ? 'truncate' : ''}`}>
-                        <span className="font-mono opacity-80 mr-1">{formatEventTime(item.evt)}</span>
-                        <span className="font-semibold">{item.evt.title}</span>
-                      </div>
-                      {!short && item.evt.targetName && (
-                        <div className="text-[10px] opacity-75 truncate">{item.evt.targetName}</div>
+                      {compact ? (
+                        <div className="text-xs leading-tight truncate">
+                          <span className="font-semibold">{item.evt.title}</span>
+                          <span className="opacity-90">, {formatTimeOfDay(item.evt.startTime)}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div
+                            className="shrink-0 text-xs font-semibold leading-4 break-words"
+                            style={{ display: '-webkit-box', WebkitLineClamp: titleLines, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}
+                          >
+                            {item.evt.title}
+                          </div>
+                          <div className="shrink-0 text-[11px] leading-4 opacity-90 tabular-nums truncate">{timeRange}</div>
+                          {item.evt.targetName && height >= 72 && (
+                            <div className="shrink-0 text-[11px] leading-4 opacity-85 truncate">{item.evt.targetName}</div>
+                          )}
+                        </>
                       )}
                     </button>
                   );
