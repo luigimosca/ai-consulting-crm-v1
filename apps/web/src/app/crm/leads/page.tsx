@@ -178,6 +178,8 @@ export default function LeadsPage() {
         return;
       }
       setIsCreateOpen(false);
+      // Un partner non va in bacheca: mostra subito l'elenco dei partner
+      if (form.leadType === 'partner') setFilter('partner');
       setForm(emptyForm);
       fetchLeads(true);
     } catch (err: any) {
@@ -384,10 +386,27 @@ export default function LeadsPage() {
         </div>
       ) : filter === 'partner' ? (
         <PartnerList partners={partnerLeads} />
-      ) : view === 'pipeline' ? (
+      ) : (
+        <>
+        {partnerLeads.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setFilter('partner')}
+            className="flex w-full items-center gap-2 rounded-xl border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-left text-sm text-violet-100 hover:bg-violet-500/20"
+          >
+            <Handshake className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 truncate">
+              {partnerLeads.length === 1 ? `Partner: ${partnerLeads[0].companyName}` : `${partnerLeads.length} partner`}
+            </span>
+            <span className="ml-auto shrink-0 font-medium underline">Vedi partner</span>
+          </button>
+        )}
+        {view === 'pipeline' ? (
         <LeadPipelineBoard leads={visible} today={today} onMove={handleMove} onNextStep={setNextStepLead} />
       ) : (
         <LeadTable leads={visible as LeadItem[]} onRefresh={() => fetchLeads(true)} />
+        )}
+        </>
       )}
 
       <LeadNextStepDialog
