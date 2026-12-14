@@ -346,34 +346,35 @@ export default async function CrmDashboardPage() {
                 {recentHotLeads.map((lead) => (
                   <div
                     key={lead.id}
-                    className="py-3 flex items-center justify-between gap-4 hover:bg-slate-800/20 px-2 rounded-lg transition-colors"
+                    className="py-3 flex items-center justify-between gap-2 sm:gap-4 hover:bg-slate-800/20 px-2 rounded-lg transition-colors"
                   >
-                    <div className="flex items-center gap-3">
-                      <div className="h-9 w-9 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-400">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="h-9 w-9 shrink-0 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-400">
                         <Building2 className="h-4 w-4 text-blue-400" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <Link
                           href={`/crm/leads/${lead.id}`}
-                          className="text-sm font-semibold text-white hover:text-blue-400 transition-colors"
+                          className="block truncate text-sm font-semibold text-white hover:text-blue-400 transition-colors"
                         >
                           {lead.companyName}
                         </Link>
-                        <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-                          <span>{formatSector(lead.sector)}</span>
-                          {lead.city && <span>• {lead.city}</span>}
+                        <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400 mt-0.5">
+                          <span className="truncate">{formatSector(lead.sector)}</span>
+                          {lead.city && <span className="hidden shrink-0 sm:inline">• {lead.city}</span>}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
                       <ScoreBadge score={lead.score} />
                       <Badge variant={getStatusBadgeVariant(lead.status)}>
                         {formatStatus(lead.status)}
                       </Badge>
                       <Link
                         href={`/crm/leads/${lead.id}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                        aria-label={`Apri ${lead.companyName}`}
+                        className="hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors sm:inline-flex"
                       >
                         <ArrowRight className="h-4 w-4" />
                       </Link>

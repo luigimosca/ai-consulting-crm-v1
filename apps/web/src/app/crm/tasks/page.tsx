@@ -408,7 +408,7 @@ export default function TasksPage() {
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1 bg-slate-900/80 border border-slate-800 rounded-xl p-1 text-sm shrink-0" role="tablist" aria-label="Vista">
+        <div className="flex w-full items-center gap-1 bg-slate-900/80 border border-slate-800 rounded-xl p-1 text-sm sm:w-auto sm:shrink-0" role="tablist" aria-label="Vista">
           {(
             [
               ['agenda', 'Per scadenza', <CalendarClock key="a" className="h-4 w-4" />],
@@ -423,11 +423,11 @@ export default function TasksPage() {
               aria-selected={view === key}
               onClick={() => changeView(key)}
               className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium whitespace-nowrap',
+                'inline-flex flex-1 items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg font-medium whitespace-nowrap sm:flex-none sm:px-3',
                 view === key ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white hover:bg-slate-800'
               )}
             >
-              {icon}
+              <span className="hidden min-[390px]:inline-flex">{icon}</span>
               {label}
             </button>
           ))}
@@ -453,8 +453,8 @@ export default function TasksPage() {
             ))}
         </div>
 
-        <div className="flex w-full lg:w-auto lg:flex-1 lg:min-w-[30rem] items-center gap-2">
-          <div className="relative flex-1 min-w-0">
+        <div className="flex w-full flex-wrap sm:flex-nowrap lg:w-auto lg:flex-1 lg:min-w-[30rem] items-center gap-2">
+          <div className="relative basis-full sm:basis-auto flex-1 min-w-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
             <input
               value={search}
@@ -463,7 +463,7 @@ export default function TasksPage() {
               className="w-full h-9 rounded-lg bg-slate-950 border border-slate-700 pl-9 pr-3 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
             />
           </div>
-          <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Progetto" className={cn(selectClass, 'max-w-[14rem]')}>
+          <select value={projectFilter} onChange={(e) => setProjectFilter(e.target.value)} aria-label="Progetto" className={cn(selectClass, 'min-w-0 flex-1 sm:flex-none sm:max-w-[14rem]')}>
             <option value="all">Tutti i progetti</option>
             {openProjects.map((p) => (
               <option key={p.id} value={p.id}>
@@ -471,7 +471,7 @@ export default function TasksPage() {
               </option>
             ))}
           </select>
-          <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Priorità" className={selectClass}>
+          <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Priorità" className={cn(selectClass, 'min-w-0 flex-1 sm:flex-none')}>
             <option value="all">Ogni priorità</option>
             <option value="urgente">Urgente</option>
             <option value="alta">Alta</option>

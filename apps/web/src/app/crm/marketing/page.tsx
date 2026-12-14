@@ -274,7 +274,7 @@ export default function MarketingHubDashboardPage() {
       </div>
 
       {/* Main Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+      <div className="-mx-1 flex items-center gap-2 overflow-x-auto border-b border-slate-800 px-1 pb-2 [&>button]:shrink-0 [&>button]:whitespace-nowrap">
         <button
           type="button"
           onClick={() => setActiveTab('campaigns')}

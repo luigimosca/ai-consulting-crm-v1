@@ -184,7 +184,7 @@ export default function GlobalDocumentsPage() {
           <Select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bg-slate-900 border-slate-800 text-xs w-40"
+            className="bg-slate-900 border-slate-800 text-xs min-w-0 flex-1 md:w-40 md:flex-none"
           >
             <option value="all">Tutte le categorie</option>
             <option value="deliverable">Deliverable</option>
@@ -199,7 +199,7 @@ export default function GlobalDocumentsPage() {
           <Select
             value={entityTypeFilter}
             onChange={(e) => setEntityTypeFilter(e.target.value)}
-            className="bg-slate-900 border-slate-800 text-xs w-36"
+            className="bg-slate-900 border-slate-800 text-xs min-w-0 flex-1 md:w-36 md:flex-none"
           >
             <option value="all">Tutte le entità</option>
             <option value="project">Progetto</option>
@@ -208,7 +208,7 @@ export default function GlobalDocumentsPage() {
             <option value="task">Attività</option>
           </Select>
 
-          <Button variant="outline" size="sm" onClick={fetchDocuments} className="text-xs">
+          <Button variant="outline" size="sm" onClick={fetchDocuments} className="shrink-0 text-xs">
             Filtra
           </Button>
         </div>

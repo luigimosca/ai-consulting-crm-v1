@@ -1174,8 +1174,8 @@ export default function LocalGrowthPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Company Selector */}
-          <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5">
-            <Building2 className="h-4 w-4 text-slate-400" />
+          <div className="flex min-w-0 max-w-full items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-3 py-1.5">
+            <Building2 className="h-4 w-4 shrink-0 text-slate-400" />
             <select
               value={selectedCompanyId}
               onChange={(e) => {
@@ -1183,7 +1183,7 @@ export default function LocalGrowthPage() {
                 const found = companiesList.find((c) => c.id === e.target.value);
                 if (found?.city) setSeoTargetCity(found.city);
               }}
-              className="bg-transparent text-xs text-white focus:outline-none cursor-pointer pr-2"
+              className="min-w-0 max-w-full truncate bg-transparent text-xs text-white focus:outline-none cursor-pointer pr-2"
             >
               <option value="">Tutte le Attività / Clienti ({companiesList.length})</option>
               {companiesList.map((c) => (
