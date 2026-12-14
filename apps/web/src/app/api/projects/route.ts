@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, projects, orders, leads, companies, users } from '@ai-crm/db';
+import { db, projects, orders, leads, companies, users, tasks } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { generateProjectCode } from '@/lib/quotes-service';
@@ -78,7 +78,37 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, projects: allProjects });
+    // Daily view: open tasks, overdue ones and the next deadline of each project.
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date());
+    const taskRows = db
+      .select({ projectId: tasks.projectId, title: tasks.title, status: tasks.status, due: tasks.plannedEndDate })
+      .from(tasks)
+      .all();
+    const stats = new Map<string, { totalTasks: number; openTasks: number; overdueTasks: number; nextDueDate: string | null; nextDueTitle: string | null }>();
+    for (const t of taskRows) {
+      let st = stats.get(t.projectId);
+      if (!st) {
+        st = { totalTasks: 0, openTasks: 0, overdueTasks: 0, nextDueDate: null, nextDueTitle: null };
+        stats.set(t.projectId, st);
+      }
+      st.totalTasks++;
+      if (t.status === 'completato') continue;
+      st.openTasks++;
+      if (!t.due) continue;
+      const due = t.due.slice(0, 10);
+      if (due < today) st.overdueTasks++;
+      if (!st.nextDueDate || due < st.nextDueDate) {
+        st.nextDueDate = due;
+        st.nextDueTitle = t.title;
+      }
+    }
+    const empty = { totalTasks: 0, openTasks: 0, overdueTasks: 0, nextDueDate: null, nextDueTitle: null };
+
+    return NextResponse.json({
+      success: true,
+      today,
+      projects: allProjects.map((p) => ({ ...p, ...(stats.get(p.id) || empty) })),
+    });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });

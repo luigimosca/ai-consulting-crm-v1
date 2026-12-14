@@ -261,7 +261,7 @@ export function ProjectMarketingTab({
       const [overviewRes, campaignsRes, accountsRes, usersRes] = await Promise.all([
         fetch(`/api/projects/${projectId}/marketing-overview`),
         fetch(`/api/projects/${projectId}/client-campaigns`),
-        fetch(`/api/platform-accounts?projectId=${projectId}`),
+        fetch(`/api/projects/${projectId}/accounts`),
         fetch('/api/users'),
       ]);
 
@@ -275,7 +275,7 @@ export function ProjectMarketingTab({
       }
       if (accountsRes.ok) {
         const d = await accountsRes.json();
-        setPlatformAccounts(d.data || []);
+        setPlatformAccounts(d.accounts || []);
       }
       if (usersRes.ok) {
         const d = await usersRes.json();

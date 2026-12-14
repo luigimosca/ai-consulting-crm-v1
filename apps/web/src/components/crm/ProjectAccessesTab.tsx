@@ -348,22 +348,22 @@ export function ProjectAccessesTab({
 
       {/* Accounts List Grid */}
       {isLoading ? (
-        <div className="text-center py-12 text-zinc-500">
+        <div className="text-center py-12 text-slate-500">
           Caricamento registro deleghe e account...
         </div>
       ) : filteredAccounts.length === 0 ? (
-        <Card className="bg-zinc-900/50 border-zinc-800 text-center py-12">
+        <Card className="bg-slate-900/50 border-slate-800 text-center py-12">
           <CardContent className="space-y-3">
-            <Globe className="w-10 h-10 text-zinc-600 mx-auto" />
-            <div className="text-zinc-300 font-medium">Nessun account censito</div>
-            <p className="text-zinc-500 text-sm max-w-md mx-auto">
+            <Globe className="w-10 h-10 text-slate-600 mx-auto" />
+            <div className="text-slate-300 font-medium">Nessun account censito</div>
+            <p className="text-slate-500 text-sm max-w-md mx-auto">
               Gli account possono essere censiti manualmente o generati automaticamente all'approvazione delle richieste di onboarding del cliente.
             </p>
             {isManagerOrEditor && (
               <Button
                 onClick={() => setIsNewAccountModalOpen(true)}
                 variant="outline"
-                className="mt-2 text-zinc-300 border-zinc-700"
+                className="mt-2 text-slate-300 border-slate-700"
               >
                 <Plus className="w-4 h-4 mr-2" />
                 Aggiungi il Primo Account
@@ -389,23 +389,23 @@ export function ProjectAccessesTab({
                 key={account.id}
                 className={`border transition-all ${
                   account.status === 'verified_active'
-                    ? 'bg-zinc-900/80 border-emerald-900/40'
+                    ? 'bg-slate-900/80 border-emerald-900/40'
                     : account.status === 'declared_by_client'
-                    ? 'bg-zinc-900/80 border-amber-900/40'
-                    : 'bg-zinc-900/50 border-zinc-800'
+                    ? 'bg-slate-900/80 border-amber-900/40'
+                    : 'bg-slate-900/50 border-slate-800'
                 }`}
               >
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      <div className="p-2.5 rounded-lg bg-zinc-800 border border-zinc-700 text-blue-400">
+                      <div className="p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-blue-400">
                         <Icon className="w-5 h-5" />
                       </div>
                       <div>
-                        <CardTitle className="text-base font-semibold text-zinc-100 flex items-center gap-2">
+                        <CardTitle className="text-base font-semibold text-slate-100 flex items-center gap-2">
                           {account.accountName}
                         </CardTitle>
-                        <div className="text-xs text-zinc-400 mt-0.5">
+                        <div className="text-xs text-slate-400 mt-0.5">
                           {config.label}
                         </div>
                       </div>
@@ -419,15 +419,15 @@ export function ProjectAccessesTab({
                 <CardContent className="space-y-3 pt-0">
                   {/* External ID / Value */}
                   {account.externalId ? (
-                    <div className="p-2.5 bg-zinc-950/60 rounded-lg border border-zinc-800 flex items-center justify-between gap-2">
-                      <div className="text-xs font-mono text-zinc-300 truncate">
+                    <div className="p-2.5 bg-slate-950/60 rounded-lg border border-slate-800 flex items-center justify-between gap-2">
+                      <div className="text-xs font-mono text-slate-300 truncate">
                         {account.externalId}
                       </div>
                       <Button
                         size="sm"
                         variant="ghost"
                         onClick={() => handleCopy(account.externalId, account.id)}
-                        className="h-7 px-2 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800"
+                        className="h-7 px-2 text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                         title="Copia ID"
                       >
                         {copiedId === account.id ? (
@@ -438,17 +438,17 @@ export function ProjectAccessesTab({
                       </Button>
                     </div>
                   ) : (
-                    <div className="text-xs text-zinc-500 italic">
+                    <div className="text-xs text-slate-500 italic">
                       Nessun identificatore esterno registrato
                     </div>
                   )}
 
                   {/* Badges & Meta */}
                   <div className="flex items-center gap-2 flex-wrap text-xs">
-                    <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700/60">
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700/60">
                       Metodo: {ACCESS_METHOD_LABELS[account.accessMethod] || account.accessMethod}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-zinc-800/80 text-zinc-400">
+                    <span className="px-2 py-0.5 rounded bg-slate-800/80 text-slate-400">
                       Permesso: {account.accessLevel}
                     </span>
                   </div>
@@ -465,21 +465,21 @@ export function ProjectAccessesTab({
                           Controllo Manuale v1
                         </span>
                       </div>
-                      <div className="text-zinc-300">
-                        Verificato da <strong className="text-zinc-100">{account.verifierName || 'Operatore'}</strong> il{' '}
+                      <div className="text-slate-300">
+                        Verificato da <strong className="text-slate-100">{account.verifierName || 'Operatore'}</strong> il{' '}
                         {new Date(account.verifiedAt).toLocaleDateString('it-IT')} alle {new Date(account.verifiedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
                       </div>
                       {account.verificationMethod && (
-                        <div className="text-zinc-400">
-                          Metodo: <span className="text-zinc-300">{account.verificationMethod}</span>
+                        <div className="text-slate-400">
+                          Metodo: <span className="text-slate-300">{account.verificationMethod}</span>
                         </div>
                       )}
                       {account.verificationNotes && (
-                        <div className="text-zinc-500 italic">
+                        <div className="text-slate-500 italic">
                           "{account.verificationNotes}"
                         </div>
                       )}
-                      <div className="text-[10px] text-zinc-500 pt-1 border-t border-emerald-900/30">
+                      <div className="text-[10px] text-slate-500 pt-1 border-t border-emerald-900/30">
                         Nella v1 tutte le verifiche avvengono tramite convalida manuale dell'operatore (nessuna scrittura/connessione API automatica esterna).
                       </div>
                     </div>
@@ -489,26 +489,26 @@ export function ProjectAccessesTab({
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Accesso Revocato / Scaduto
                       </div>
-                      <div className="text-zinc-300">
-                        Revocato da <strong className="text-zinc-100">{account.revokerName || 'Operatore'}</strong>
+                      <div className="text-slate-300">
+                        Revocato da <strong className="text-slate-100">{account.revokerName || 'Operatore'}</strong>
                         {account.revokedAt ? ` il ${new Date(account.revokedAt).toLocaleDateString('it-IT')}` : ''}
                       </div>
                       {account.revocationReason && (
-                        <div className="text-zinc-400">
-                          Motivo: <span className="text-zinc-300 italic">{account.revocationReason}</span>
+                        <div className="text-slate-400">
+                          Motivo: <span className="text-slate-300 italic">{account.revocationReason}</span>
                         </div>
                       )}
 
                       {/* Historical verification audit is PRESERVED! */}
                       {account.verifiedAt && (
-                        <div className="pt-1.5 mt-1 border-t border-rose-900/40 text-[11px] text-zinc-400 space-y-0.5">
-                          <div className="font-semibold text-zinc-300">Evidenza storica di verifica (Preservata):</div>
+                        <div className="pt-1.5 mt-1 border-t border-rose-900/40 text-[11px] text-slate-400 space-y-0.5">
+                          <div className="font-semibold text-slate-300">Evidenza storica di verifica (Preservata):</div>
                           <div>
-                            Precedentemente verificato da <span className="text-zinc-200">{account.verifierName || 'Operatore'}</span> il{' '}
+                            Precedentemente verificato da <span className="text-slate-200">{account.verifierName || 'Operatore'}</span> il{' '}
                             {new Date(account.verifiedAt).toLocaleDateString('it-IT')}
                           </div>
                           {account.verificationMethod && (
-                            <div className="text-zinc-500">Metodo storico: {account.verificationMethod}</div>
+                            <div className="text-slate-500">Metodo storico: {account.verificationMethod}</div>
                           )}
                         </div>
                       )}
@@ -537,13 +537,13 @@ export function ProjectAccessesTab({
 
                   {/* Notes */}
                   {account.notes && (
-                    <div className="text-xs text-zinc-400 pt-1 border-t border-zinc-800/60 line-clamp-2">
+                    <div className="text-xs text-slate-400 pt-1 border-t border-slate-800/60 line-clamp-2">
                       {account.notes}
                     </div>
                   )}
 
                   {/* Project Link & Actions Footer */}
-                  <div className="pt-2 border-t border-zinc-800/60 flex items-center justify-between gap-2 text-xs">
+                  <div className="pt-2 border-t border-slate-800/60 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
                       <Button
                         size="sm"
@@ -552,7 +552,7 @@ export function ProjectAccessesTab({
                         className={`h-7 px-2.5 text-xs ${
                           account.isLinkedToProject
                             ? 'text-emerald-400 hover:text-emerald-300 hover:bg-emerald-950/30'
-                            : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800'
+                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                         }`}
                         title={
                           account.isLinkedToProject
@@ -638,7 +638,7 @@ export function ProjectAccessesTab({
           )}
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Tipo di Piattaforma *</label>
+            <label className="text-xs font-medium text-slate-300">Tipo di Piattaforma *</label>
             <Select
               value={accountForm.platformType}
               onChange={(e) => setAccountForm({ ...accountForm, platformType: e.target.value })}
@@ -654,7 +654,7 @@ export function ProjectAccessesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Nome Identificativo *</label>
+            <label className="text-xs font-medium text-slate-300">Nome Identificativo *</label>
             <Input
               value={accountForm.accountName}
               onChange={(e) => setAccountForm({ ...accountForm, accountName: e.target.value })}
@@ -666,7 +666,7 @@ export function ProjectAccessesTab({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">ID Pubblico / CID</label>
+              <label className="text-xs font-medium text-slate-300">ID Pubblico / CID</label>
               <Input
                 value={accountForm.externalId}
                 onChange={(e) => setAccountForm({ ...accountForm, externalId: e.target.value })}
@@ -675,7 +675,7 @@ export function ProjectAccessesTab({
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-zinc-300">Livello Permessi</label>
+              <label className="text-xs font-medium text-slate-300">Livello Permessi</label>
               <Select
                 value={accountForm.accessLevel}
                 onChange={(e) => setAccountForm({ ...accountForm, accessLevel: e.target.value })}
@@ -690,7 +690,7 @@ export function ProjectAccessesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Metodo di Accesso</label>
+            <label className="text-xs font-medium text-slate-300">Metodo di Accesso</label>
             <Select
               value={accountForm.accessMethod}
               onChange={(e) => setAccountForm({ ...accountForm, accessMethod: e.target.value })}
@@ -705,7 +705,7 @@ export function ProjectAccessesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Stato Iniziale</label>
+            <label className="text-xs font-medium text-slate-300">Stato Iniziale</label>
             <Select
               value={accountForm.status}
               onChange={(e) => setAccountForm({ ...accountForm, status: e.target.value })}
@@ -718,17 +718,17 @@ export function ProjectAccessesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Note Operative & Riferimenti</label>
+            <label className="text-xs font-medium text-slate-300">Note Operative & Riferimenti</label>
             <textarea
               value={accountForm.notes}
               onChange={(e) => setAccountForm({ ...accountForm, notes: e.target.value })}
               rows={2}
               placeholder="Note non sensibili..."
-              className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-md text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
-          <div className="pt-3 flex justify-end gap-2 border-t border-zinc-800">
+          <div className="pt-3 flex justify-end gap-2 border-t border-slate-800">
             <Button
               type="button"
               variant="outline"
@@ -761,17 +761,17 @@ export function ProjectAccessesTab({
             </div>
           )}
 
-          <div className="p-3 bg-zinc-800/50 rounded-lg border border-zinc-700/60 text-xs space-y-1">
-            <div className="font-semibold text-zinc-200">
+          <div className="p-3 bg-slate-800/50 rounded-lg border border-slate-700/60 text-xs space-y-1">
+            <div className="font-semibold text-slate-200">
               Account da verificare:
             </div>
-            <div className="text-zinc-300 font-medium">
+            <div className="text-slate-300 font-medium">
               {selectedAccount?.accountName} ({selectedAccount?.externalId || 'Nessun ID'})
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Metodo di Verifica *</label>
+            <label className="text-xs font-medium text-slate-300">Metodo di Verifica *</label>
             <Select
               value={verifyForm.verificationMethod}
               onChange={(e) => setVerifyForm({ ...verifyForm, verificationMethod: e.target.value })}
@@ -800,13 +800,13 @@ export function ProjectAccessesTab({
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Evidenza e Note di Verifica (Non Sensibili)</label>
+            <label className="text-xs font-medium text-slate-300">Evidenza e Note di Verifica (Non Sensibili)</label>
             <textarea
               value={verifyForm.verificationNotes}
               onChange={(e) => setVerifyForm({ ...verifyForm, verificationNotes: e.target.value })}
               rows={2}
               placeholder="es. Account CID 123-456-7890 visibile sotto MCC, campagne pronte per configurazione..."
-              className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-md text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
@@ -817,7 +817,7 @@ export function ProjectAccessesTab({
             </span>
           </div>
 
-          <div className="pt-3 flex justify-end gap-2 border-t border-zinc-800">
+          <div className="pt-3 flex justify-end gap-2 border-t border-slate-800">
             <Button
               type="button"
               variant="outline"
@@ -850,35 +850,35 @@ export function ProjectAccessesTab({
             </div>
           )}
 
-          <div className="p-3 bg-zinc-800/50 rounded-lg border border-zinc-700/60 text-xs space-y-1">
-            <div className="font-semibold text-zinc-200">
+          <div className="p-3 bg-slate-800/50 rounded-lg border border-slate-700/60 text-xs space-y-1">
+            <div className="font-semibold text-slate-200">
               Account da revocare:
             </div>
-            <div className="text-zinc-300 font-medium">
+            <div className="text-slate-300 font-medium">
               {selectedAccount?.accountName} ({selectedAccount?.externalId || 'Nessun ID'})
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-zinc-300">Motivo della Revoca *</label>
+            <label className="text-xs font-medium text-slate-300">Motivo della Revoca *</label>
             <textarea
               value={revokeForm.revocationReason}
               onChange={(e) => setRevokeForm({ ...revokeForm, revocationReason: e.target.value })}
               rows={3}
               placeholder="es. Delega rimossa dal cliente su MCC / credenziali cambiate / conclusione incarico..."
               required
-              className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-md text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-md text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-rose-500"
             />
           </div>
 
-          <div className="p-2.5 bg-zinc-900 border border-zinc-700/60 rounded-lg text-xs text-zinc-400 flex items-start gap-2">
-            <Info className="w-4 h-4 text-zinc-400 mt-0.5 flex-shrink-0" />
+          <div className="p-2.5 bg-slate-900 border border-slate-700/60 rounded-lg text-xs text-slate-400 flex items-start gap-2">
+            <Info className="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0" />
             <span>
               La revoca aggiorna lo stato corrente in <strong>Revocato / Scaduto</strong> ma <strong>conserva l'audit storico</strong> di chi ha eseguito la verifica originaria, data e metodo.
             </span>
           </div>
 
-          <div className="pt-3 flex justify-end gap-2 border-t border-zinc-800">
+          <div className="pt-3 flex justify-end gap-2 border-t border-slate-800">
             <Button
               type="button"
               variant="outline"

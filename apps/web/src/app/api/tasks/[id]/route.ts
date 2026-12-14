@@ -195,8 +195,22 @@ export async function PATCH(
       if (body.status === 'completato') {
         updates.progressPercent = 100;
         updates.actualEndDate = updates.actualEndDate || now.slice(0, 10);
-      } else if (body.status === 'in_corso' && !task.actualStartDate) {
-        updates.actualStartDate = now.slice(0, 10);
+      } else {
+        if (body.status === 'in_corso' && !task.actualStartDate) {
+          updates.actualStartDate = now.slice(0, 10);
+        }
+        if (task.status === 'completato') {
+          // Reopened: progress goes back to the checklist (or 0) unless sent explicitly.
+          updates.actualEndDate = null;
+          if (body.progressPercent === undefined) {
+            let checklist: any[] = [];
+            try {
+              checklist = Array.isArray(body.checklist) ? body.checklist : JSON.parse(task.checklistJson || '[]');
+            } catch {}
+            const done = checklist.filter((c: any) => c?.completed).length;
+            updates.progressPercent = checklist.length > 0 ? Math.round((done / checklist.length) * 100) : 0;
+          }
+        }
       }
     }
 

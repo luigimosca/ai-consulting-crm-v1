@@ -41,12 +41,15 @@ import {
   RefreshCw,
   Inbox,
   Megaphone,
+  MoreHorizontal,
+  X,
 } from 'lucide-react';
 import { SUGGESTED_ROLES_TAXONOMY } from '@ai-crm/ai';
 import { ClientRequestsTab } from '@/components/crm/ClientRequestsTab';
 import { ProjectTeamTab } from '@/components/crm/ProjectTeamTab';
 import { ProjectAccessesTab } from '@/components/crm/ProjectAccessesTab';
 import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
+import { ProjectTasksPanel, todayKey, dueState, formatDueLabel } from '@/components/crm/ProjectTasksPanel';
 
 export default function ProjectDetailPage({
   params,
@@ -96,6 +99,10 @@ export default function ProjectDetailPage({
   });
   const [newChecklistText, setNewChecklistText] = useState('');
 
+  const [pageError, setPageError] = useState<string | null>(null);
+  const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+  const [editingMilestone, setEditingMilestone] = useState<any>(null);
+  const [clientOptions, setClientOptions] = useState<{ companies: any[]; leads: any[] } | null>(null);
   const [isMilestoneModalOpen, setIsMilestoneModalOpen] = useState(false);
   const [milestoneForm, setMilestoneForm] = useState({
     title: '',
@@ -125,15 +132,23 @@ export default function ProjectDetailPage({
     dueDate: '',
     budgetHours: 0,
     managerId: '',
+    companyId: '',
+    leadId: '',
   });
 
-  const fetchProject = async () => {
-    setIsLoading(true);
+  /** Shows the API's error message (or a fallback) in the banner at the top. */
+  const reportFailure = async (res: Response, fallback: string) => {
+    const data = await res.json().catch(() => ({}));
+    setPageError(data?.error || fallback);
+  };
+
+  // silent: refresh after a save without replacing the page with the spinner.
+  const fetchProject = async (silent = false) => {
+    if (!silent) setIsLoading(true);
     try {
-      const [projRes, usersRes, ordersRes, appliedTemplatesRes] = await Promise.all([
+      const [projRes, usersRes, appliedTemplatesRes] = await Promise.all([
         fetch(`/api/projects/${id}?t=${Date.now()}`),
         fetch(`/api/users?projectId=${id}&t=${Date.now()}`),
-        fetch('/api/orders'),
         fetch(`/api/projects/${id}/applied-templates?t=${Date.now()}`),
       ]);
 
@@ -150,10 +165,6 @@ export default function ProjectDetailPage({
         setUsersList(uData.users || []);
       }
 
-      if (ordersRes.ok) {
-        const oData = await ordersRes.json();
-        setOrdersList(oData.orders || []);
-      }
 
       if (appliedTemplatesRes.ok) {
         const atData = await appliedTemplatesRes.json();
@@ -170,6 +181,8 @@ export default function ProjectDetailPage({
           dueDate: data.project.dueDate || '',
           budgetHours: data.project.budgetHours || 0,
           managerId: data.project.managerId || '',
+          companyId: data.project.companyId || '',
+          leadId: data.project.leadId || '',
         });
       }
     } catch (err) {
@@ -182,6 +195,15 @@ export default function ProjectDetailPage({
   useEffect(() => {
     fetchProject();
   }, [id]);
+
+  // The orders list is only needed by the "link to order" dialog: load it when it opens.
+  useEffect(() => {
+    if (!isLinkOrderModalOpen || ordersList.length > 0) return;
+    fetch('/api/orders')
+      .then((res) => (res.ok ? res.json() : { orders: [] }))
+      .then((data) => setOrdersList(data.orders || []))
+      .catch(() => setOrdersList([]));
+  }, [isLinkOrderModalOpen]);
 
   const initRoleMappings = (tmpl: any, fallbackUserId: string, availableUsers: any[]) => {
     const mappings: Record<string, string> = {};
@@ -300,7 +322,7 @@ export default function ProjectDetailPage({
         setApplySuccessMessage(
           `Modello applicato con successo: generate ${result.tasksCreated} attività operative e ${result.milestonesCreated} milestone.`
         );
-        await fetchProject();
+        await fetchProject(true);
       } else {
         const err = await res.json();
         setApplyError(err.error || 'Errore durante l\'applicazione del modello');
@@ -330,7 +352,7 @@ export default function ProjectDetailPage({
       if (res.ok) {
         setIsLinkOrderModalOpen(false);
         setSelectedOrderIdToLink('');
-        fetchProject();
+        fetchProject(true);
       } else {
         const errData = await res.json();
         alert(errData.error || 'Errore nel collegamento della commessa');
@@ -350,7 +372,9 @@ export default function ProjectDetailPage({
         body: JSON.stringify({ status: newStatus }),
       });
       if (res.ok) {
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Stato del progetto non aggiornato');
       }
     } catch (err) {
       console.error('Failed to update status:', err);
@@ -363,11 +387,17 @@ export default function ProjectDetailPage({
       const res = await fetch(`/api/projects/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(projectForm),
+        body: JSON.stringify({
+          ...projectForm,
+          companyId: projectForm.companyId || null,
+          leadId: projectForm.leadId || null,
+        }),
       });
       if (res.ok) {
         setIsEditProjectOpen(false);
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Modifiche al progetto non salvate');
       }
     } catch (err) {
       console.error('Failed to save project:', err);
@@ -435,26 +465,37 @@ export default function ProjectDetailPage({
             plannedStartDate: taskForm.plannedStartDate || null,
             plannedEndDate: taskForm.plannedEndDate || null,
             estimatedHours: taskForm.estimatedHours,
-            progressPercent: taskForm.progressPercent,
             assignedUserIds: taskForm.assignedUserIds,
             checklist: taskForm.checklist,
           }),
         });
 
         if (res.ok) {
-          // If predecessor is set or changed
-          if (taskForm.predecessorTaskId) {
-            await fetch(`/api/tasks/${editingTask.id}/dependencies`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                predecessorTaskId: taskForm.predecessorTaskId,
-                dependencyType: 'finish_to_start',
-              }),
-            });
+          // Predecessor changed or removed: drop the old link, then add the new one.
+          const previous: any[] = editingTask.predecessors || [];
+          const previousId = previous[0]?.predecessorTaskId || '';
+          if (taskForm.predecessorTaskId !== previousId) {
+            for (const dep of previous) {
+              await fetch(`/api/tasks/${editingTask.id}/dependencies?dependencyId=${encodeURIComponent(dep.id)}`, {
+                method: 'DELETE',
+              });
+            }
+            if (taskForm.predecessorTaskId) {
+              const depRes = await fetch(`/api/tasks/${editingTask.id}/dependencies`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  predecessorTaskId: taskForm.predecessorTaskId,
+                  dependencyType: 'finish_to_start',
+                }),
+              });
+              if (!depRes.ok) await reportFailure(depRes, 'Dipendenza non salvata');
+            }
           }
           setIsTaskModalOpen(false);
-          fetchProject();
+          fetchProject(true);
+        } else {
+          await reportFailure(res, 'Attività non salvata');
         }
       } else {
         // Create new task
@@ -489,7 +530,9 @@ export default function ProjectDetailPage({
             });
           }
           setIsTaskModalOpen(false);
-          fetchProject();
+          fetchProject(true);
+        } else {
+          await reportFailure(res, 'Attività non creata');
         }
       }
     } catch (err) {
@@ -502,7 +545,9 @@ export default function ProjectDetailPage({
     try {
       const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
       if (res.ok) {
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Attività non eliminata');
       }
     } catch (err) {
       console.error('Failed to delete task:', err);
@@ -518,10 +563,33 @@ export default function ProjectDetailPage({
         body: JSON.stringify({ status: nextStatus }),
       });
       if (res.ok) {
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Stato attività non aggiornato');
       }
     } catch (err) {
       console.error('Failed to toggle status:', err);
+    }
+  };
+
+  const openMilestoneModal = (m?: any) => {
+    setEditingMilestone(m || null);
+    setMilestoneForm(
+      m
+        ? { title: m.title || '', dueDate: m.dueDate || '', description: m.description || '' }
+        : { title: '', dueDate: '', description: '' }
+    );
+    setIsMilestoneModalOpen(true);
+  };
+
+  const handleDeleteMilestone = async (m: any) => {
+    if (!confirm(`Eliminare la milestone "${m.title}"? Le attività collegate restano.`)) return;
+    try {
+      const res = await fetch(`/api/projects/${id}/milestones?milestoneId=${encodeURIComponent(m.id)}`, { method: 'DELETE' });
+      if (res.ok) fetchProject(true);
+      else await reportFailure(res, 'Milestone non eliminata');
+    } catch (err) {
+      console.error('Failed to delete milestone:', err);
     }
   };
 
@@ -529,14 +597,17 @@ export default function ProjectDetailPage({
     e.preventDefault();
     try {
       const res = await fetch(`/api/projects/${id}/milestones`, {
-        method: 'POST',
+        method: editingMilestone ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(milestoneForm),
+        body: JSON.stringify(editingMilestone ? { milestoneId: editingMilestone.id, ...milestoneForm } : milestoneForm),
       });
       if (res.ok) {
         setIsMilestoneModalOpen(false);
+        setEditingMilestone(null);
         setMilestoneForm({ title: '', dueDate: '', description: '' });
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Milestone non salvata');
       }
     } catch (err) {
       console.error('Failed to create milestone:', err);
@@ -555,7 +626,9 @@ export default function ProjectDetailPage({
         }),
       });
       if (res.ok) {
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Milestone non aggiornata');
       }
     } catch (err) {
       console.error('Failed to toggle milestone:', err);
@@ -584,7 +657,7 @@ export default function ProjectDetailPage({
         setIsDocModalOpen(false);
         setDocFile(null);
         setDocTitle('');
-        fetchProject();
+        fetchProject(true);
       } else {
         const errData = await res.json();
         alert(errData.error || 'Errore caricamento documento');
@@ -601,10 +674,26 @@ export default function ProjectDetailPage({
     try {
       const res = await fetch(`/api/documents/${docId}`, { method: 'DELETE' });
       if (res.ok) {
-        fetchProject();
+        fetchProject(true);
+      } else {
+        await reportFailure(res, 'Documento non eliminato');
       }
     } catch (err) {
       console.error('Delete doc failed:', err);
+    }
+  };
+
+  const openEditProject = async () => {
+    setIsEditProjectOpen(true);
+    if (clientOptions) return;
+    try {
+      const [compRes, leadRes] = await Promise.all([fetch('/api/companies'), fetch('/api/leads')]);
+      const companiesData = compRes.ok ? await compRes.json() : {};
+      const leadsData = leadRes.ok ? await leadRes.json() : {};
+      setClientOptions({ companies: companiesData.companies || [], leads: leadsData.leads || [] });
+    } catch (err) {
+      console.error('Failed to load clients:', err);
+      setClientOptions({ companies: [], leads: [] });
     }
   };
 
@@ -621,14 +710,14 @@ export default function ProjectDetailPage({
     switch (type) {
       case 'internal':
         return (
-          <Badge variant="outline" className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 gap-1 text-xs">
             <ShieldCheck className="h-3 w-3" />
             <span>Interno / R&D</span>
           </Badge>
         );
       case 'presales':
         return (
-          <Badge variant="outline" className="bg-purple-500/15 text-purple-300 border-purple-500/30 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-purple-500/15 text-purple-300 border-purple-500/30 gap-1 text-xs">
             <Sparkles className="h-3 w-3" />
             <span>Pre-vendita / POC</span>
           </Badge>
@@ -636,7 +725,7 @@ export default function ProjectDetailPage({
       case 'client':
       default:
         return (
-          <Badge variant="outline" className="bg-blue-500/15 text-blue-300 border-blue-500/30 gap-1 text-[11px]">
+          <Badge variant="outline" className="bg-blue-500/15 text-blue-300 border-blue-500/30 gap-1 text-xs">
             <Building2 className="h-3 w-3" />
             <span>Cliente</span>
           </Badge>
@@ -701,326 +790,308 @@ export default function ProjectDetailPage({
     predecessors: t.predecessors,
   }));
 
+  const projectRole: string | null = projectData?.currentUser?.role ?? null;
+  const isManagerOrEditor = projectRole === 'manager' || projectRole === 'editor';
+  const currentUserId: string | null = projectData?.currentUser?.userId ?? null;
+  const today = todayKey();
+  const openTasks = tasks.filter((t: any) => t.status !== 'completato');
+  const lateTasks = openTasks.filter((t: any) => dueState(t, today) === 'late');
+  const clientName = company?.name || lead?.companyName || null;
+  const formatDay = (value: string, withYear = false) =>
+    new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString('it-IT', {
+      day: 'numeric',
+      month: 'short',
+      ...(withYear ? { year: 'numeric' } : {}),
+    });
+
+  const tabs: Array<{ key: typeof activeTab; label: string; icon: React.ReactNode }> = [
+    { key: 'overview', label: 'Panoramica', icon: <FolderKanban className="h-4 w-4" /> },
+    { key: 'tasks', label: `Attività (${openTasks.length})`, icon: <ListTodo className="h-4 w-4" /> },
+    { key: 'gantt', label: 'Gantt', icon: <Calendar className="h-4 w-4" /> },
+    { key: 'documents', label: `Documenti (${documents.length})`, icon: <FileText className="h-4 w-4" /> },
+    { key: 'materials', label: 'Richieste cliente', icon: <Inbox className="h-4 w-4" /> },
+    { key: 'team', label: 'Team', icon: <Users className="h-4 w-4" /> },
+    { key: 'accesses', label: 'Account', icon: <ShieldCheck className="h-4 w-4" /> },
+    { key: 'marketing', label: 'Marketing', icon: <Megaphone className="h-4 w-4" /> },
+  ];
+
   return (
-    <div className="space-y-6 pb-16">
-      {/* Top Breadcrumb & Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 text-xs text-slate-400">
-          <Link href="/crm/projects" className="hover:text-white transition-colors flex items-center gap-1">
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Progetti</span>
-          </Link>
-          {order && (
-            <>
-              <span>/</span>
-              <Link href={`/crm/commesse/${order.id}`} className="text-indigo-400 hover:underline">
-                Commessa {order.code}
-              </Link>
-            </>
-          )}
-          <span>/</span>
-          <span className="text-white font-semibold">{project.code}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {!project.orderId && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setIsLinkOrderModalOpen(true)}
-              className="text-xs gap-1.5 bg-indigo-950/40 text-indigo-300 border-indigo-800/80 hover:bg-indigo-900/50"
-            >
-              <Briefcase className="h-3.5 w-3.5 text-indigo-400" />
-              <span>Collega a Commessa</span>
-            </Button>
-          )}
-
-          <Button
-            size="sm"
-            onClick={handleOpenApplyTemplateModal}
-            className="text-xs gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-500/20"
-          >
-            <Workflow className="h-3.5 w-3.5" />
-            <span>Applica Modello</span>
-          </Button>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setIsEditProjectOpen(true)}
-            className="text-xs gap-1.5"
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-            <span>Modifica Info</span>
-          </Button>
-
-          <Link href={`/crm/projects/${id}/gantt`}>
-            <Button size="sm" variant="outline" className="text-xs gap-1.5 bg-blue-950/40 text-blue-300 border-blue-800/80">
-              <Calendar className="h-3.5 w-3.5" />
-              <span>Gantt a Schermo Intero</span>
-            </Button>
-          </Link>
-
-          <Button size="sm" onClick={handleOpenCreateTask} className="text-xs gap-1.5 bg-blue-600 hover:bg-blue-500">
-            <Plus className="h-3.5 w-3.5" />
-            <span>Nuova Attività</span>
-          </Button>
-        </div>
-      </div>
-
-      {applySuccessMessage && (
-        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300 flex items-center justify-between shadow-md animate-in fade-in duration-300">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-            <span>{applySuccessMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setApplySuccessMessage(null)}
-            className="text-emerald-400 hover:text-emerald-200 text-xs font-bold px-2 py-0.5 rounded hover:bg-emerald-500/20"
-          >
-            &times;
+    <div className="space-y-4 pb-16">
+      {pageError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 px-4 py-3 rounded-xl border bg-rose-950/60 border-rose-700 text-rose-100 text-sm"
+        >
+          <span>{pageError}</span>
+          <button type="button" onClick={() => setPageError(null)} aria-label="Chiudi" className="opacity-80 hover:opacity-100">
+            <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Main Project Header Card */}
-      <Card className="bg-slate-900/90 border-slate-800 p-6 space-y-6 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="flex items-start gap-4">
-            <div className="h-14 w-14 rounded-2xl bg-blue-950/60 border border-blue-500/40 flex items-center justify-center text-blue-400 shrink-0 shadow-lg">
-              <FolderKanban className="h-7 w-7" />
-            </div>
+      {applySuccessMessage && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-950/60 border border-emerald-700 text-sm text-emerald-100">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-emerald-300 shrink-0" />
+            <span>{applySuccessMessage}</span>
+          </div>
+          <button type="button" onClick={() => setApplySuccessMessage(null)} aria-label="Chiudi" className="opacity-80 hover:opacity-100">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-bold text-white">{project.title}</h1>
-                <span className="font-mono font-bold text-sm bg-blue-500/10 text-blue-400 px-2.5 py-0.5 rounded border border-blue-500/30">
-                  {project.code}
+      {/* Header: back link, title, key facts, status and actions */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <Link href="/crm/projects" className="inline-flex items-center gap-1 text-sm text-slate-300 hover:text-white">
+              <ArrowLeft className="h-4 w-4" />
+              Progetti
+            </Link>
+            <h1 className="text-xl font-bold text-white leading-tight">{project.title}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-slate-300">
+              {getTypeBadge(project.projectType)}
+              {clientName && (
+                <span className="inline-flex items-center gap-1">
+                  <Building2 className="h-4 w-4 text-slate-400" />
+                  {lead ? (
+                    <Link href={`/crm/leads/${lead.id}`} className="text-blue-300 hover:underline">
+                      {clientName}
+                    </Link>
+                  ) : (
+                    clientName
+                  )}
                 </span>
-                {getTypeBadge(project.projectType)}
-                {getStatusBadge(project.status)}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-1">
-                {order && (
-                  <div className="flex items-center gap-1 text-slate-300">
-                    <Briefcase className="h-3.5 w-3.5 text-indigo-400" />
-                    <span>Commessa: <Link href={`/crm/commesse/${order.id}`} className="text-indigo-400 hover:underline">{order.code} - {order.title}</Link></span>
-                  </div>
-                )}
-
-                {(company || lead) && (
-                  <>
-                    <span>•</span>
-                    <div className="flex items-center gap-1 text-slate-300">
-                      <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                      {lead ? (
-                        <span>Lead: <Link href={`/crm/leads/${lead.id}`} className="text-blue-400 hover:underline">{lead.companyName}</Link></span>
-                      ) : (
-                        <span>Azienda: <span className="text-slate-200 font-medium">{company?.name}</span></span>
-                      )}
-                    </div>
-                  </>
-                )}
-
-                {project.projectType === 'internal' && !order && !company && !lead && (
-                  <>
-                    <span>•</span>
-                    <div className="flex items-center gap-1 text-emerald-400">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>Iniziativa Interna</span>
-                    </div>
-                  </>
-                )}
-
-                <span>•</span>
-                <div className="flex items-center gap-1 text-slate-300">
-                  <Users className="h-3.5 w-3.5 text-slate-400" />
-                  <span>Responsabile: {manager?.name || 'Admin'}</span>
-                </div>
-              </div>
+              )}
+              {order && (
+                <Link href={`/crm/commesse/${order.id}`} className="inline-flex items-center gap-1 text-indigo-300 hover:underline">
+                  <Briefcase className="h-4 w-4" />
+                  {order.code}
+                </Link>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-4 w-4 text-slate-400" />
+                {manager?.name || 'Nessun responsabile'}
+              </span>
+              <span className="font-mono text-xs text-slate-400">{project.code}</span>
             </div>
           </div>
 
-
-          {/* Quick Status Select */}
-          <div className="w-full md:w-52 space-y-1.5">
-            <label className="text-xs font-semibold text-slate-400 block">Stato Avanzamento</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-36 shrink-0">
             <Select
               value={project.status}
               onChange={(e) => handleUpdateProjectStatus(e.target.value)}
-              className="bg-slate-950 border-slate-800 text-xs w-full"
+              className="bg-slate-950 border-slate-700 text-sm w-full"
+              aria-label="Stato del progetto"
             >
               <option value="pianificato">Pianificato</option>
-              <option value="in_corso">In Corso</option>
-              <option value="in_pausa">In Pausa</option>
+              <option value="in_corso">In corso</option>
+              <option value="in_pausa">In pausa</option>
               <option value="completato">Completato</option>
               <option value="annullato">Annullato</option>
             </Select>
+            </div>
+            <Button size="sm" variant="outline" onClick={openEditProject} className="gap-1.5 text-sm border-slate-700">
+              <Edit2 className="h-4 w-4" />
+              Modifica
+            </Button>
+            <div className="relative">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setIsActionsMenuOpen((v) => !v)}
+                className="gap-1.5 text-sm border-slate-700"
+                aria-haspopup="menu"
+                aria-expanded={isActionsMenuOpen}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+                Altro
+              </Button>
+              {isActionsMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setIsActionsMenuOpen(false)} />
+                  <div role="menu" className="absolute right-0 z-40 mt-1 w-64 rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl text-sm">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsActionsMenuOpen(false);
+                        handleOpenApplyTemplateModal();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800"
+                    >
+                      <Workflow className="h-4 w-4 text-blue-300" />
+                      Applica un modello di processo
+                    </button>
+                    {!project.orderId && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsActionsMenuOpen(false);
+                          setIsLinkOrderModalOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-slate-100 hover:bg-slate-800"
+                      >
+                        <Briefcase className="h-4 w-4 text-indigo-300" />
+                        Collega a una commessa
+                      </button>
+                    )}
+                    <Link
+                      href={`/crm/projects/${id}/gantt`}
+                      role="menuitem"
+                      className="flex items-center gap-2 px-3 py-2 rounded-lg text-slate-100 hover:bg-slate-800"
+                    >
+                      <Calendar className="h-4 w-4 text-amber-300" />
+                      Gantt a schermo intero
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+            <Button size="sm" onClick={handleOpenCreateTask} className="gap-1.5 text-sm bg-blue-600 hover:bg-blue-500">
+              <Plus className="h-4 w-4" />
+              Nuova attività
+            </Button>
           </div>
         </div>
 
-        {/* Metrics Grid */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-4 border-t border-slate-800 text-xs">
-          <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800/80 space-y-1">
-            <span className="text-slate-400 text-[11px] block">Avanzamento Globale</span>
-            <div className="flex items-center justify-between">
-              <span className="text-base font-bold font-mono text-white">{project.progressPercent}%</span>
-              <span className="text-[10px] text-slate-400">{tasks.filter((t: any) => t.status === 'completato').length}/{tasks.length} Attività</span>
-            </div>
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1">
-              <div
-                className="bg-blue-500 h-full rounded-full transition-all"
-                style={{ width: `${project.progressPercent}%` }}
-              />
+        {/* Key numbers */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-3 border-t border-slate-800">
+          <div className="rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2">
+            <div className="text-xs text-slate-300">Avanzamento</div>
+            <div className="flex items-center gap-2 mt-1">
+              <span className="text-lg font-bold text-white tabular-nums">{project.progressPercent || 0}%</span>
+              <div className="flex-1 bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div className="bg-blue-500 h-full rounded-full" style={{ width: `${project.progressPercent || 0}%` }} />
+              </div>
             </div>
           </div>
-
-          <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800/80 space-y-1">
-            <span className="text-slate-400 text-[11px] block">Pianificazione Date</span>
-            <div className="text-slate-200 font-mono font-medium text-xs pt-0.5">
-              {project.startDate || 'Non definita'} &rarr; {project.dueDate || 'Non definita'}
+          <button
+            type="button"
+            onClick={() => setActiveTab('tasks')}
+            className="text-left rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2 hover:border-slate-600"
+          >
+            <div className="text-xs text-slate-300">Attività aperte</div>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-lg font-bold text-white tabular-nums">{openTasks.length}</span>
+              <span className="text-sm text-slate-300">su {tasks.length}</span>
+              {lateTasks.length > 0 && (
+                <span className="ml-auto px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-xs font-semibold">
+                  {lateTasks.length} in ritardo
+                </span>
+              )}
             </div>
-            <span className="text-[10px] text-slate-400">
-              {project.completedAt ? `Completato: ${project.completedAt.slice(0, 10)}` : 'In timeline'}
-            </span>
+          </button>
+          <div className="rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2">
+            <div className="text-xs text-slate-300">Date del progetto</div>
+            <div className="text-sm font-semibold text-slate-100 mt-1">
+              {project.startDate ? formatDay(project.startDate) : 'Inizio non definito'}
+              {' → '}
+              {project.dueDate ? formatDay(project.dueDate, true) : 'fine non definita'}
+            </div>
           </div>
-
-          <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800/80 space-y-1">
-            <span className="text-slate-400 text-[11px] block">Ore Budget / Stimate</span>
-            <div className="text-slate-200 font-mono font-medium text-xs pt-0.5">
-              {tasks.reduce((sum: number, t: any) => sum + (t.estimatedHours || 0), 0)}h / {project.budgetHours || 0}h
+          <div className="rounded-lg bg-slate-950/70 border border-slate-800 px-3 py-2">
+            <div className="text-xs text-slate-300">Ore stimate / budget</div>
+            <div className="text-sm font-semibold text-slate-100 mt-1 tabular-nums">
+              {tasks.reduce((sum: number, t: any) => sum + (t.estimatedHours || 0), 0)} h / {project.budgetHours || 0} h
             </div>
-            <span className="text-[10px] text-slate-400">
-              Effettive: {tasks.reduce((sum: number, t: any) => sum + (t.actualHours || 0), 0)}h
-            </span>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800/80 space-y-1">
-            <span className="text-slate-400 text-[11px] block">Milestone Raggiunte</span>
-            <div className="text-slate-200 font-mono font-medium text-xs pt-0.5">
-              {milestones.filter((m: any) => m.status === 'raggiunta').length} di {milestones.length}
-            </div>
-            <span className="text-[10px] text-slate-400">
-              {milestones.length > 0 ? `${Math.round((milestones.filter((m: any) => m.status === 'raggiunta').length / milestones.length) * 100)}% Milestone` : 'Nessuna'}
-            </span>
           </div>
         </div>
-      </Card>
-
-      {/* Tabs Navigation */}
-      <div className="flex items-center gap-2 border-b border-slate-800 text-xs pb-1 overflow-x-auto whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'overview'
-              ? 'bg-slate-900 text-white border-t-2 border-blue-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <FolderKanban className="h-4 w-4 text-blue-400" />
-          <span>Panoramica & Milestone ({milestones.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('tasks')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'tasks'
-              ? 'bg-slate-900 text-white border-t-2 border-blue-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <ListTodo className="h-4 w-4 text-indigo-400" />
-          <span>Attività & Deliverables ({tasks.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('gantt')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'gantt'
-              ? 'bg-slate-900 text-white border-t-2 border-amber-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Calendar className="h-4 w-4 text-amber-400" />
-          <span>Cronoprogramma Gantt</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('documents')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'documents'
-              ? 'bg-slate-900 text-white border-t-2 border-emerald-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <FileText className="h-4 w-4 text-emerald-400" />
-          <span>Documenti & File ({documents.length})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('materials')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'materials'
-              ? 'bg-slate-900 text-white border-t-2 border-rose-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Inbox className="h-4 w-4 text-rose-400" />
-          <span>Materiali & Richieste Cliente</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('accesses')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'accesses'
-              ? 'bg-slate-900 text-white border-t-2 border-cyan-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <ShieldCheck className="h-4 w-4 text-cyan-400" />
-          <span>Account & Deleghe</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('team')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'team'
-              ? 'bg-slate-900 text-white border-t-2 border-indigo-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Users className="h-4 w-4 text-indigo-400" />
-          <span>Team di Progetto</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('marketing')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'marketing'
-              ? 'bg-slate-900 text-white border-t-2 border-violet-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Megaphone className="h-4 w-4 text-violet-400" />
-          <span>Marketing & Ads Hub</span>
-        </button>
       </div>
 
+      {/* Tabs */}
+      <div className="flex items-center gap-1 border-b border-slate-800 overflow-x-auto whitespace-nowrap text-sm" role="tablist">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t.key}
+            onClick={() => setActiveTab(t.key)}
+            className={`flex items-center gap-2 px-3.5 py-2.5 -mb-px border-b-2 font-medium transition-colors ${
+              activeTab === t.key
+                ? 'border-blue-500 text-white'
+                : 'border-transparent text-slate-300 hover:text-white hover:border-slate-600'
+            }`}
+          >
+            {t.icon}
+            {t.label}
+          </button>
+        ))}
+      </div>
       {/* TAB 1: PANORAMICA & MILESTONE */}
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left 2 Cols: Description & Milestones */}
           <div className="lg:col-span-2 space-y-6">
+            {/* What needs doing now: late, today and the next 7 days */}
+            {(() => {
+              const weekAhead = new Date(`${today}T12:00:00`);
+              weekAhead.setDate(weekAhead.getDate() + 7);
+              const limit = `${weekAhead.getFullYear()}-${String(weekAhead.getMonth() + 1).padStart(2, '0')}-${String(weekAhead.getDate()).padStart(2, '0')}`;
+              const upcoming = openTasks
+                .filter((t: any) => t.plannedEndDate && t.plannedEndDate.slice(0, 10) <= limit)
+                .sort((x: any, y: any) => (x.plannedEndDate < y.plannedEndDate ? -1 : 1));
+              const undated = openTasks.filter((t: any) => !t.plannedEndDate).length;
+              const undatedNote =
+                undated > 0
+                  ? `${undated} ${undated === 1 ? 'attività aperta non ha' : 'attività aperte non hanno'} una scadenza.`
+                  : '';
+              return (
+                <Card className="bg-slate-950 border-slate-800 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <CardTitle className="text-base font-semibold text-white flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-amber-300" />
+                      Da fare adesso
+                    </CardTitle>
+                    <button type="button" onClick={() => setActiveTab('tasks')} className="text-sm text-blue-300 hover:underline">
+                      Tutte le attività →
+                    </button>
+                  </div>
+                  {upcoming.length === 0 ? (
+                    <p className="text-sm text-slate-300">
+                      Nessuna attività in ritardo o in scadenza nei prossimi 7 giorni. {undatedNote}
+                    </p>
+                  ) : (
+                    <>
+                      <ul className="divide-y divide-slate-800">
+                        {upcoming.map((t: any) => {
+                          const st = dueState(t, today);
+                          return (
+                            <li key={t.id} className="flex items-center gap-3 py-2">
+                              <span
+                                className={`shrink-0 w-24 text-center px-2 py-0.5 rounded-md text-xs font-semibold ${
+                                  st === 'late'
+                                    ? 'bg-rose-600 text-white'
+                                    : st === 'today'
+                                    ? 'bg-amber-400 text-amber-950'
+                                    : 'bg-slate-800 text-slate-100'
+                                }`}
+                              >
+                                {formatDueLabel(t.plannedEndDate, today)}
+                                {st === 'late' && ' · ritardo'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditTask(t)}
+                                className="flex-1 min-w-0 text-left text-sm text-white hover:underline truncate"
+                              >
+                                {t.title}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {undatedNote && <p className="text-xs text-slate-300">{undatedNote}</p>}
+                    </>
+                  )}
+                </Card>
+              );
+            })()}
+
             <Card className="bg-slate-950 border-slate-800 p-5 space-y-3">
               <CardTitle className="text-sm font-bold text-white flex items-center gap-2">
                 <FolderKanban className="h-4 w-4 text-blue-400" />
@@ -1043,15 +1114,15 @@ export default function ProjectDetailPage({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setIsMilestoneModalOpen(true)}
-                  className="text-xs gap-1.5"
+                  onClick={() => openMilestoneModal()}
+                  className="text-sm gap-1.5"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Nuova Milestone</span>
                 </Button>
               </div>
 
-              <div className="divide-y divide-slate-850">
+              <div className="divide-y divide-slate-800">
                 {milestones.length === 0 ? (
                   <p className="text-xs text-slate-400 py-6 text-center">
                     Nessuna milestone definita. Aggiungi milestone con date di scadenza chiave.
@@ -1076,17 +1147,37 @@ export default function ProjectDetailPage({
                             {m.title}
                           </h4>
                           {m.description && (
-                            <p className="text-[11px] text-slate-400 mt-0.5">{m.description}</p>
+                            <p className="text-xs text-slate-400 mt-0.5">{m.description}</p>
                           )}
-                          <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1 font-mono">
-                            <span>Scadenza: {m.dueDate}</span>
+                          <div className="flex items-center gap-2 text-xs text-slate-300 mt-1">
+                            <span>Scadenza: {m.dueDate ? formatDay(m.dueDate, true) : '—'}</span>
                             {m.status === 'raggiunta' && (
-                              <Badge variant="outline" className="text-[9px] bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
+                              <Badge variant="outline" className="text-xs bg-emerald-500/10 text-emerald-400 border-emerald-500/30">
                                 Raggiunta
                               </Badge>
                             )}
                           </div>
                         </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openMilestoneModal(m)}
+                          className="p-1.5 rounded text-slate-300 hover:text-white hover:bg-slate-800"
+                          aria-label="Modifica milestone"
+                          title="Modifica"
+                        >
+                          <Edit2 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMilestone(m)}
+                          className="p-1.5 rounded text-slate-300 hover:text-rose-300 hover:bg-rose-500/10"
+                          aria-label="Elimina milestone"
+                          title="Elimina"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
                   ))
@@ -1108,17 +1199,17 @@ export default function ProjectDetailPage({
                   size="sm"
                   variant="outline"
                   onClick={handleOpenApplyTemplateModal}
-                  className="text-[11px] h-7 px-2.5 border-blue-500/30 text-blue-300 hover:bg-blue-950/40"
+                  className="text-xs h-7 px-2.5 border-blue-500/30 text-blue-300 hover:bg-blue-950/40"
                 >
                   <Plus className="h-3 w-3 mr-1" />
                   Applica
                 </Button>
               </div>
 
-              <div className="divide-y divide-slate-850">
+              <div className="divide-y divide-slate-800">
                 {appliedTemplates.length === 0 ? (
                   <div className="py-4 text-center space-y-2">
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-400">
                       Nessun modello di processo applicato a questo progetto.
                     </p>
                     <Button
@@ -1136,11 +1227,11 @@ export default function ProjectDetailPage({
                     <div key={at.id} className="py-2.5 space-y-1">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-slate-200">{at.templateName}</span>
-                        <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-400 border-blue-500/30 font-mono">
+                        <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30 font-mono">
                           v{at.versionNumber}
                         </Badge>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                         <span className="font-mono text-slate-300">{at.tasksCreatedCount} task generati</span>
                         <span>•</span>
                         <span>{at.milestonesCreatedCount} milestone</span>
@@ -1194,159 +1285,20 @@ export default function ProjectDetailPage({
         </div>
       )}
 
-      {/* TAB 2: ATTIVITÀ & DELIVERABLES */}
+      {/* TAB 2: ATTIVITÀ */}
       {activeTab === 'tasks' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-bold text-white">Attività Operative</h3>
-              <p className="text-xs text-slate-400">
-                Task, assegnatari, dipendenze finish-to-start (DAG) e avanzamento checklist.
-              </p>
-            </div>
-            <Button size="sm" onClick={handleOpenCreateTask} className="text-xs gap-1.5 bg-blue-600 hover:bg-blue-500">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Nuova Attività</span>
-            </Button>
-          </div>
-
-          <Card className="bg-slate-950 border-slate-800 shadow-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 bg-slate-900/60 font-semibold text-slate-400 uppercase tracking-wider">
-                    <th className="py-3 px-4 w-10"></th>
-                    <th className="py-3 px-4">Titolo & Deliverable</th>
-                    <th className="py-3 px-4">Stato</th>
-                    <th className="py-3 px-4">Priorità</th>
-                    <th className="py-3 px-4">Assegnatari</th>
-                    <th className="py-3 px-4">Timeline</th>
-                    <th className="py-3 px-4">Avanzamento</th>
-                    <th className="py-3 px-4 text-right">Azioni</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-850">
-                  {tasks.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center text-slate-400">
-                        Nessuna attività inserita. Clicca &ldquo;Nuova Attività&rdquo; per iniziare.
-                      </td>
-                    </tr>
-                  ) : (
-                    tasks.map((t: any) => (
-                      <tr key={t.id} className="hover:bg-slate-900/40 transition-colors">
-                        <td className="py-3 px-4">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleTaskStatus(t)}
-                            className={`h-4 w-4 rounded border flex items-center justify-center transition-colors ${
-                              t.status === 'completato'
-                                ? 'bg-emerald-600 border-emerald-500 text-white'
-                                : 'border-slate-700 bg-slate-900 text-transparent hover:border-slate-500'
-                            }`}
-                          >
-                            <CheckCircle2 className="h-3 w-3 fill-current" />
-                          </button>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-1.5">
-                            {t.isBlocked && (
-                              <span title="Attività Bloccata: le attività precedenti non sono ancora completate">
-                                <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
-                              </span>
-                            )}
-                            <span className={`font-semibold ${t.status === 'completato' ? 'line-through text-slate-400' : 'text-slate-200'}`}>
-                              {t.title}
-                            </span>
-                          </div>
-                          {t.description && (
-                            <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-1">{t.description}</p>
-                          )}
-                          {t.isBlocked && (
-                            <span className="text-[10px] text-amber-400 block font-medium">
-                              Bloccato da attività precedente
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          {getTaskStatusBadge(t.status)}
-                        </td>
-                        <td className="py-3 px-4 capitalize">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                            t.priority === 'urgente' ? 'bg-rose-950 text-rose-300 border border-rose-800' :
-                            t.priority === 'alta' ? 'bg-amber-950 text-amber-300 border border-amber-800' :
-                            t.priority === 'media' ? 'bg-blue-950 text-blue-300 border border-blue-800' :
-                            'bg-slate-900 text-slate-400'
-                          }`}>
-                            {t.priority}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap gap-1">
-                            {t.assignments && t.assignments.length > 0 ? (
-                              t.assignments.map((a: any) => (
-                                <span key={a.userId} className="bg-slate-800 text-slate-300 px-1.5 py-0.5 rounded text-[10px]">
-                                  {a.userName || 'Utente'}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="text-slate-500 text-[10px]">Nessuno</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-[10px] text-slate-400">
-                          {t.plannedStartDate && t.plannedEndDate ? (
-                            <span>{t.plannedStartDate} &rarr; {t.plannedEndDate}</span>
-                          ) : (
-                            <span className="text-slate-500">Non pianificata</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="w-24 space-y-1">
-                            <div className="flex justify-between text-[10px] font-mono text-slate-400">
-                              <span>{t.progressPercent}%</span>
-                              {t.checklistCount > 0 && (
-                                <span>{t.checklistDoneCount}/{t.checklistCount}</span>
-                              )}
-                            </div>
-                            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                              <div
-                                className="bg-blue-500 h-full rounded-full transition-all"
-                                style={{ width: `${t.progressPercent}%` }}
-                              />
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleOpenEditTask(t)}
-                              className="p-1 h-7 w-7 text-slate-400 hover:text-white"
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => handleDeleteTask(t.id)}
-                              className="p-1 h-7 w-7 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        </div>
+        <ProjectTasksPanel
+          projectId={id}
+          tasks={tasks}
+          milestones={milestones}
+          currentUserId={currentUserId}
+          canAssignSelf={!!currentUserId && usersList.some((u: any) => u.id === currentUserId)}
+          onChanged={() => fetchProject(true)}
+          onEditTask={handleOpenEditTask}
+          onDeleteTask={handleDeleteTask}
+          onError={setPageError}
+        />
       )}
-
       {/* TAB 3: CRONOPROGRAMMA GANTT */}
       {activeTab === 'gantt' && (
         <div className="space-y-4">
@@ -1383,7 +1335,7 @@ export default function ProjectDetailPage({
           </div>
 
           <Card className="bg-slate-950 border-slate-800 shadow-xl overflow-hidden">
-            <div className="divide-y divide-slate-850">
+            <div className="divide-y divide-slate-800">
               {documents.length === 0 ? (
                 <div className="py-12 text-center text-slate-400 text-xs">
                   Nessun documento caricato per questo progetto.
@@ -1397,7 +1349,7 @@ export default function ProjectDetailPage({
                       </div>
                       <div>
                         <h4 className="text-xs font-semibold text-slate-200">{doc.title}</h4>
-                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-0.5">
                           <span className="font-mono">{doc.originalName}</span>
                           <span>•</span>
                           <span className="font-mono">{(doc.fileSize / 1024).toFixed(1)} KB</span>
@@ -1441,7 +1393,7 @@ export default function ProjectDetailPage({
           projectCode={project.code}
           tasksList={tasks}
           documentsList={documents}
-          onRefreshProject={fetchProject}
+          onRefreshProject={() => fetchProject(true)}
         />
       )}
 
@@ -1450,14 +1402,14 @@ export default function ProjectDetailPage({
         <ProjectAccessesTab
           projectId={id}
           companyId={project.companyId || ''}
-          isManagerOrEditor={true}
-          currentUserRole={projectData?.currentUser?.role}
+          isManagerOrEditor={isManagerOrEditor}
+          currentUserRole={projectRole ?? undefined}
         />
       )}
 
       {/* TAB 7: TEAM & PERMESSI */}
       {activeTab === 'team' && (
-        <ProjectTeamTab projectId={id} onMembersUpdated={fetchProject} />
+        <ProjectTeamTab projectId={id} onMembersUpdated={() => fetchProject(true)} />
       )}
 
       {/* TAB 8: CLIENT MARKETING & ADS HUB */}
@@ -1466,9 +1418,9 @@ export default function ProjectDetailPage({
           projectId={id}
           projectTitle={project.title}
           projectCode={project.code}
-          isManagerOrEditor={true}
-          currentUserRole={projectData?.currentUser?.role}
-          onRefreshProject={fetchProject}
+          isManagerOrEditor={isManagerOrEditor}
+          currentUserRole={projectRole ?? undefined}
+          onRefreshProject={() => fetchProject(true)}
         />
       )}
 
@@ -1499,7 +1451,7 @@ export default function ProjectDetailPage({
                   value={taskForm.description}
                   onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
                   placeholder="Dettagli operativi o criteri di accettazione..."
-                  className="w-full rounded-lg bg-slate-900 border border-slate-800 p-2 text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  className="w-full rounded-lg bg-slate-900 border border-slate-800 p-2 text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1603,7 +1555,7 @@ export default function ProjectDetailPage({
                       </option>
                     ))}
                 </Select>
-                <span className="text-[10px] text-slate-500">
+                <span className="text-xs text-slate-400">
                   Questa attività rimarrà &ldquo;Bloccata&rdquo; fino al completamento del task precedente.
                 </span>
               </div>
@@ -1734,7 +1686,7 @@ export default function ProjectDetailPage({
       {isMilestoneModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
           <div className="bg-slate-950 border border-slate-800 rounded-xl p-6 max-w-md w-full space-y-4">
-            <h3 className="text-base font-bold text-white">Nuova Milestone</h3>
+            <h3 className="text-base font-bold text-white">{editingMilestone ? 'Modifica milestone' : 'Nuova milestone'}</h3>
             <form onSubmit={handleCreateMilestone} className="space-y-4 text-xs">
               <div className="space-y-1">
                 <label className="text-slate-400 block font-medium">Titolo Milestone *</label>
@@ -1765,16 +1717,23 @@ export default function ProjectDetailPage({
                   placeholder="Criteri per considerare la milestone raggiunta..."
                   value={milestoneForm.description}
                   onChange={(e) => setMilestoneForm({ ...milestoneForm, description: e.target.value })}
-                  className="w-full rounded-lg bg-slate-900 border border-slate-800 p-2 text-white placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+                  className="w-full rounded-lg bg-slate-900 border border-slate-800 p-2 text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button type="button" variant="ghost" onClick={() => setIsMilestoneModalOpen(false)}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setIsMilestoneModalOpen(false);
+                    setEditingMilestone(null);
+                  }}
+                >
                   Annulla
                 </Button>
                 <Button type="submit" className="bg-amber-600 hover:bg-amber-500">
-                  Crea Milestone
+                  {editingMilestone ? 'Salva' : 'Crea milestone'}
                 </Button>
               </div>
             </form>
@@ -1865,7 +1824,7 @@ export default function ProjectDetailPage({
             </Select>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 space-y-1">
+          <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-400 space-y-1">
             <div className="font-semibold text-slate-300 flex items-center gap-1">
               <Briefcase className="h-3.5 w-3.5 text-indigo-400" />
               <span>Conservazione integrale dei dati & Audit</span>
@@ -1933,7 +1892,7 @@ export default function ProjectDetailPage({
               rows={3}
               value={projectForm.description}
               onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 p-2.5 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-blue-500"
+              className="w-full rounded-lg bg-slate-950 border border-slate-700 p-2.5 text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -1961,7 +1920,47 @@ export default function ProjectDetailPage({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
+              <label className="text-slate-300 block font-semibold mb-1">Azienda cliente</label>
+              <Select
+                value={projectForm.companyId}
+                onChange={(e) => setProjectForm({ ...projectForm, companyId: e.target.value })}
+                className="bg-slate-950 border-slate-700 text-sm w-full"
+              >
+                <option value="">Nessuna azienda</option>
+                {projectForm.companyId && company && !(clientOptions?.companies || []).some((c: any) => c.id === projectForm.companyId) && (
+                  <option value={projectForm.companyId}>{company.name}</option>
+                )}
+                {(clientOptions?.companies || []).map((c: any) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <label className="text-slate-300 block font-semibold mb-1">Lead collegato</label>
+              <Select
+                value={projectForm.leadId}
+                onChange={(e) => setProjectForm({ ...projectForm, leadId: e.target.value })}
+                className="bg-slate-950 border-slate-700 text-sm w-full"
+              >
+                <option value="">Nessun lead</option>
+                {projectForm.leadId && lead && !(clientOptions?.leads || []).some((l: any) => l.id === projectForm.leadId) && (
+                  <option value={projectForm.leadId}>{lead.companyName}</option>
+                )}
+                {(clientOptions?.leads || []).map((l: any) => (
+                  <option key={l.id} value={l.id}>
+                    {l.companyName || l.contactName || l.id}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
               <label className="text-slate-300 block font-semibold mb-1">Budget Ore Totali</label>
+
               <Input
                 type="number"
                 min="0"
@@ -2025,7 +2024,7 @@ export default function ProjectDetailPage({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span className="h-4 w-4 rounded-full bg-black/30 flex items-center justify-center text-[10px]">1</span>
+              <span className="h-4 w-4 rounded-full bg-black/30 flex items-center justify-center text-xs">1</span>
               <span>1. Configurazione & Ruoli</span>
             </button>
             <button
@@ -2039,7 +2038,7 @@ export default function ProjectDetailPage({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <span className="h-4 w-4 rounded-full bg-black/30 flex items-center justify-center text-[10px]">2</span>
+              <span className="h-4 w-4 rounded-full bg-black/30 flex items-center justify-center text-xs">2</span>
               <span>2. Anteprima Calendario & Duplicati</span>
             </button>
           </div>
@@ -2071,14 +2070,14 @@ export default function ProjectDetailPage({
                 const currentTmpl = templateCatalog.find((t) => t.id === selectedTemplateId);
                 if (!currentTmpl) return null;
                 return (
-                  <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-[11px]">
+                  <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-slate-200">{currentTmpl.name}</span>
                       <div className="flex items-center gap-1.5">
-                        <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-400 border-blue-500/30 font-mono">
+                        <Badge variant="outline" className="text-xs bg-blue-500/10 text-blue-400 border-blue-500/30 font-mono">
                           v{currentTmpl.publishedVersionNumber || currentTmpl.currentVersionNumber || 1}
                         </Badge>
-                        <Badge variant="outline" className="text-[10px] bg-purple-500/10 text-purple-400 border-purple-500/30">
+                        <Badge variant="outline" className="text-xs bg-purple-500/10 text-purple-400 border-purple-500/30">
                           {currentTmpl.category}
                         </Badge>
                       </div>
@@ -2086,7 +2085,7 @@ export default function ProjectDetailPage({
                     {currentTmpl.description && (
                       <p className="text-slate-400 leading-relaxed">{currentTmpl.description}</p>
                     )}
-                    <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-850 text-slate-300">
+                    <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800 text-slate-300">
                       <span>• {currentTmpl.phasesCount} Fasi operative</span>
                       <span>• {currentTmpl.milestonesCount} Milestone</span>
                       <span>• ~{currentTmpl.estimatedWorkDays} gg lavorativi</span>
@@ -2108,7 +2107,7 @@ export default function ProjectDetailPage({
                     onChange={(e) => setTemplateStartDate(e.target.value)}
                     className="bg-slate-950 border-slate-700"
                   />
-                  <span className="text-[10px] text-slate-500 mt-0.5 block">
+                  <span className="text-xs text-slate-400 mt-0.5 block">
                     Il motore calcola automaticamente il calendario escludendo sabato e domenica.
                   </span>
                 </div>
@@ -2129,7 +2128,7 @@ export default function ProjectDetailPage({
                       </option>
                     ))}
                   </Select>
-                  <span className="text-[10px] text-slate-500 mt-0.5 block">
+                  <span className="text-xs text-slate-400 mt-0.5 block">
                     Usato se nessun assegnatario specifico è mappato al ruolo.
                   </span>
                 </div>
@@ -2148,7 +2147,7 @@ export default function ProjectDetailPage({
                       <Users className="h-3.5 w-3.5 text-blue-400" />
                       <span>Mappatura Ruoli Agenzia &rarr; Membri del Team</span>
                     </label>
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-xs text-slate-400">
                       Assegna automaticamente le attività a membri specifici in base al ruolo suggerito dal modello.
                     </p>
 
@@ -2160,9 +2159,9 @@ export default function ProjectDetailPage({
 
                         return (
                           <div key={roleKey} className="p-2 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
-                            <div className="flex items-center justify-between text-[11px]">
+                            <div className="flex items-center justify-between text-xs">
                               <span className="font-semibold text-slate-300">{roleLabel}</span>
-                              <span className="text-[10px] text-slate-500">{matchingCount} task</span>
+                              <span className="text-xs text-slate-400">{matchingCount} task</span>
                             </div>
                             <Select
                               value={roleMappings[roleKey] || ''}
@@ -2197,7 +2196,7 @@ export default function ProjectDetailPage({
                         <ListTodo className="h-3.5 w-3.5 text-indigo-400" />
                         <span>Personalizzazione Perimetro (Escludi compiti opzionali)</span>
                       </label>
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-xs text-slate-400">
                         {excludedTaskCodes.length > 0 ? `${excludedTaskCodes.length} esclusi` : 'Tutti inclusi'}
                       </span>
                     </div>
@@ -2208,7 +2207,7 @@ export default function ProjectDetailPage({
                         if (phaseTasks.length === 0) return null;
 
                         return (
-                          <div key={phase.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-850 space-y-1.5">
+                          <div key={phase.id} className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 space-y-1.5">
                             <span className="text-xs font-semibold text-slate-300 block">{phase.name}</span>
                             <div className="grid grid-cols-1 gap-1">
                               {phaseTasks.map((task: any) => {
@@ -2216,7 +2215,7 @@ export default function ProjectDetailPage({
                                 return (
                                   <label
                                     key={task.id}
-                                    className="flex items-center justify-between p-1.5 rounded hover:bg-slate-850/60 cursor-pointer text-[11px]"
+                                    className="flex items-center justify-between p-1.5 rounded hover:bg-slate-800/60 cursor-pointer text-xs"
                                   >
                                     <div className="flex items-center gap-2">
                                       <input
@@ -2231,11 +2230,11 @@ export default function ProjectDetailPage({
                                         }}
                                         className="rounded bg-slate-800 border-slate-700"
                                       />
-                                      <span className={isExcluded ? 'line-through text-slate-500' : 'text-slate-200'}>
+                                      <span className={isExcluded ? 'line-through text-slate-400' : 'text-slate-200'}>
                                         {task.title}
                                       </span>
                                     </div>
-                                    <span className="text-[10px] font-mono text-slate-400">
+                                    <span className="text-xs font-mono text-slate-400">
                                       {task.estimatedWorkDays} gg ({task.estimatedHours}h)
                                     </span>
                                   </label>
@@ -2288,26 +2287,26 @@ export default function ProjectDetailPage({
               {/* Preview KPI Summary */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Attività da Creare</span>
+                  <span className="text-xs text-slate-400 block">Attività da Creare</span>
                   <span className="text-base font-bold text-white">{templatePreviewData.schedule?.tasks?.length || 0}</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Milestone da Creare</span>
+                  <span className="text-xs text-slate-400 block">Milestone da Creare</span>
                   <span className="text-base font-bold text-emerald-400">{templatePreviewData.schedule?.milestones?.length || 0}</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Durata Lavorativa</span>
+                  <span className="text-xs text-slate-400 block">Durata Lavorativa</span>
                   <span className="text-base font-bold text-amber-400">~{templatePreviewData.schedule?.totalWorkDays || 0} gg lav.</span>
                 </div>
                 <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                  <span className="text-[10px] text-slate-400 block">Target Consegna</span>
+                  <span className="text-xs text-slate-400 block">Target Consegna</span>
                   <span className="text-xs font-mono font-bold text-blue-400 pt-0.5 block">{templatePreviewData.schedule?.targetEndDate || 'N/D'}</span>
                 </div>
               </div>
 
               {/* Duplicate Warnings Alert */}
               {templatePreviewData.duplicateWarnings && templatePreviewData.duplicateWarnings.length > 0 && (
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1.5 text-[11px]">
+                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1.5 text-xs">
                   <div className="font-semibold text-amber-300 flex items-center gap-1.5">
                     <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
                     <span>Controllo Duplicati: Rilevate possibili attività già presenti ({templatePreviewData.duplicateWarnings.length})</span>
@@ -2329,7 +2328,7 @@ export default function ProjectDetailPage({
                   <span>Dettaglio Calendario & Assegnatari Calcolati</span>
                 </h4>
 
-                <div className="divide-y divide-slate-850 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
+                <div className="divide-y divide-slate-800 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden">
                   {templatePreviewData.schedule?.tasks?.map((st: any) => {
                     const assignedUser = usersList.find((u) => u.id === st.assignedUserId);
                     return (
@@ -2337,14 +2336,14 @@ export default function ProjectDetailPage({
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-slate-200 text-xs">{st.title}</span>
-                            <span className="text-[10px] text-slate-500 font-mono">({st.estimatedWorkDays}gg / {st.estimatedHours}h)</span>
+                            <span className="text-xs text-slate-400 font-mono">({st.estimatedWorkDays}gg / {st.estimatedHours}h)</span>
                           </div>
-                          <div className="flex items-center gap-2 font-mono text-[11px]">
+                          <div className="flex items-center gap-2 font-mono text-xs">
                             <span className="text-blue-400">{st.plannedStartDate} &rarr; {st.plannedEndDate}</span>
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-400 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400 pt-0.5">
                           <span>Assegnatario: <strong className="text-slate-300">{assignedUser?.name || 'Non assegnato'}</strong></span>
                           {st.predecessors && st.predecessors.length > 0 && (
                             <span>• Dipende da: <strong className="text-amber-400 font-mono">{st.predecessors.join(', ')}</strong></span>

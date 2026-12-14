@@ -12,8 +12,8 @@ import {
   documents,
   users,
 } from '@ai-crm/db';
-import { eq, desc, and } from 'drizzle-orm';
-import { requireAuth, checkUserProjectAccess } from '@/lib/auth';
+import { eq, desc, and, inArray } from 'drizzle-orm';
+import { requireAuth, checkUserProjectAccess, getUserProjectRole } from '@/lib/auth';
 import { recalculateProjectProgress, isTaskBlocked } from '@/lib/task-graph';
 import { logActivity } from '@/lib/activity-logger';
 
@@ -78,8 +78,9 @@ export async function GET(
       .orderBy(tasks.sortOrder, tasks.createdAt)
       .all();
 
-    // Fetch assignments for all tasks
-    const allAssignments = db
+    // Assignments and dependencies of this project's tasks only
+    const taskIds = projectTasks.map((t) => t.id);
+    const allAssignments = taskIds.length === 0 ? [] : db
       .select({
         id: taskAssignments.id,
         taskId: taskAssignments.taskId,
@@ -90,10 +91,12 @@ export async function GET(
       })
       .from(taskAssignments)
       .leftJoin(users, eq(taskAssignments.userId, users.id))
+      .where(inArray(taskAssignments.taskId, taskIds))
       .all();
 
-    // Fetch dependencies for all tasks
-    const allDependencies = db.select().from(taskDependencies).all();
+    const allDependencies = taskIds.length === 0
+      ? []
+      : db.select().from(taskDependencies).where(inArray(taskDependencies.successorTaskId, taskIds)).all();
 
     const tasksEnriched = projectTasks.map((t) => {
       const assignments = allAssignments.filter((a) => a.taskId === t.id);
@@ -101,8 +104,15 @@ export async function GET(
       const successors = allDependencies.filter((d) => d.predecessorTaskId === t.id);
       const isBlocked = isTaskBlocked(t.id);
 
+      let checklist: unknown[] = [];
+      try {
+        const parsed = JSON.parse(t.checklistJson || '[]');
+        if (Array.isArray(parsed)) checklist = parsed;
+      } catch {}
+
       return {
         ...t,
+        checklist,
         assignments,
         predecessors,
         successors,
@@ -128,6 +138,7 @@ export async function GET(
       milestones,
       tasks: tasksEnriched,
       documents: linkedDocs,
+      currentUser: { userId: user.userId, role: getUserProjectRole(user, id) },
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
@@ -205,10 +216,14 @@ export async function PATCH(
       if (body.status === 'completato') {
         updates.completedAt = now;
         updates.progressPercent = 100;
+      } else if (project.status === 'completato') {
+        // Reopened: no longer completed, progress follows the tasks again.
+        updates.completedAt = null;
       }
     }
 
     db.update(projects).set(updates).where(eq(projects.id, id)).run();
+    if (updates.completedAt === null) recalculateProjectProgress(id);
 
     // Log activity with before & after snapshots
     const action = isConversion ? 'project_converted_to_client' : 'project_updated';
