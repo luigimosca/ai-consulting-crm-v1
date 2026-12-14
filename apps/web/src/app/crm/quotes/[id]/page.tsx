@@ -46,6 +46,7 @@ export default function QuoteDetailPage({
   const [versions, setVersions] = useState<any[]>([]);
   const [approvalsList, setApprovalsList] = useState<any[]>([]);
   const [orderRecord, setOrderRecord] = useState<any>(null);
+  const [links, setLinks] = useState<{ lead: any; company: any; project: any }>({ lead: null, company: null, project: null });
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'editor' | 'versions' | 'approvals'>('editor');
@@ -91,6 +92,7 @@ export default function QuoteDetailPage({
       setVersions(data.versions || []);
       setApprovalsList(data.approvals || []);
       setOrderRecord(data.order || null);
+      setLinks({ lead: data.lead || null, company: data.company || null, project: data.project || null });
 
       if (data.quote) {
         setConvertForm((prev) => ({
@@ -323,6 +325,24 @@ export default function QuoteDetailPage({
           <p className="text-xs text-slate-400 mt-1">
             Data creazione: {new Date(quoteData.createdAt).toLocaleDateString('it-IT')} • Valido fino a: {quoteData.validUntil || 'Non specificata'}
           </p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-sm">
+            {links.company ? (
+              <Link href={`/crm/companies/${links.company.id}`} className="text-slate-200 hover:text-blue-300">
+                Cliente: <strong>{links.company.name}</strong>
+              </Link>
+            ) : links.lead ? (
+              <Link href={`/crm/leads/${links.lead.id}`} className="text-slate-200 hover:text-blue-300">
+                Prospect: <strong>{links.lead.companyName}</strong>
+              </Link>
+            ) : (
+              <span className="text-amber-200">Nessun cliente associato</span>
+            )}
+            {links.project && (
+              <Link href={`/crm/projects/${links.project.id}`} className="text-blue-300 hover:underline">
+                Progetto: <strong>{links.project.title}</strong>
+              </Link>
+            )}
+          </div>
         </div>
 
         {/* Action Buttons Toolbar */}
@@ -767,6 +787,11 @@ export default function QuoteDetailPage({
             La commessa congela il valore concordato ({formatCentsToCurrency(quoteData.totalAmount)}) e crea il contenitore operativo per i progetti e le attività dell&apos;agenzia.
           </p>
 
+          {links.project ? (
+            <div className="p-3 bg-blue-950/40 rounded-lg border border-blue-800 text-sm text-blue-100">
+              La commessa verrà collegata al progetto <strong>{links.project.title}</strong>: non verrà creato un nuovo progetto.
+            </div>
+          ) : (
           <div className="p-3 bg-slate-900 rounded-lg border border-slate-800 space-y-2">
             <label className="flex items-center gap-2 text-slate-200 font-medium cursor-pointer">
               <input
@@ -787,6 +812,7 @@ export default function QuoteDetailPage({
               />
             )}
           </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>

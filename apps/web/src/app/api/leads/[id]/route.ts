@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
+import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { 
   db, 
   leads, 
@@ -82,6 +83,10 @@ export async function PATCH(
     const { id } = await params;
     const body = await request.json();
     const { status, notes, score, website, email, phone, companyName, address, city } = body;
+    const VALID_STATUS = ['nuovo', 'arricchito', 'in_contatto', 'qualificato', 'proposta', 'convertito', 'perso'];
+    if (status && !VALID_STATUS.includes(status)) {
+      return NextResponse.json({ error: `Stato non valido: ${status}` }, { status: 400 });
+    }
 
     const lead = db.select().from(leads).where(eq(leads.id, id)).get();
     if (!lead) {
@@ -102,7 +107,45 @@ export async function PATCH(
     if (address !== undefined) updates.address = address;
     if (city !== undefined) updates.city = city;
 
+    // Campi commerciali: referente, prossimo passo, valore, responsabile, esito
+    const clean = (v: unknown) => (typeof v === 'string' ? v.trim() || null : v ?? null) as string | null;
+    if (body.contactName !== undefined) updates.contactName = clean(body.contactName);
+    if (body.contactRole !== undefined) updates.contactRole = clean(body.contactRole);
+    if (body.nextAction !== undefined) updates.nextAction = clean(body.nextAction);
+    if (body.nextActionDate !== undefined) {
+      const d = clean(body.nextActionDate);
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+        return NextResponse.json({ error: 'Data del prossimo passo non valida' }, { status: 400 });
+      }
+      updates.nextActionDate = d;
+    }
+    if (body.estimatedValue !== undefined) {
+      const v = body.estimatedValue === null || body.estimatedValue === '' ? null : Math.round(Number(body.estimatedValue));
+      if (v !== null && (!Number.isFinite(v) || v < 0)) {
+        return NextResponse.json({ error: 'Valore stimato non valido' }, { status: 400 });
+      }
+      updates.estimatedValue = v;
+    }
+    if (body.ownerId !== undefined) updates.ownerId = clean(body.ownerId);
+    if (body.lostReason !== undefined) updates.lostReason = clean(body.lostReason);
+    if (body.lastContactAt !== undefined) updates.lastContactAt = clean(body.lastContactAt);
+    // Passare a "contattato" registra il contatto; uscire da "perso" azzera il motivo
+    if (status === 'in_contatto' && lead.status !== 'in_contatto' && body.lastContactAt === undefined) {
+      updates.lastContactAt = new Date().toISOString();
+    }
+    if (status && status !== 'perso' && lead.status === 'perso' && body.lostReason === undefined) {
+      updates.lostReason = null;
+    }
+
     db.update(leads).set(updates).where(eq(leads.id, id)).run();
+    if (
+      status !== undefined ||
+      body.nextAction !== undefined ||
+      body.nextActionDate !== undefined ||
+      body.ownerId !== undefined
+    ) {
+      syncLeadNextStepCallback(id, auth.userId);
+    }
 
     const updatedLead = db.select().from(leads).where(eq(leads.id, id)).get();
     return NextResponse.json({ success: true, lead: updatedLead });

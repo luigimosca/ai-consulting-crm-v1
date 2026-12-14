@@ -14,6 +14,7 @@ import {
 import { eq, desc, and } from 'drizzle-orm';
 import { calcQuoteTotals, calcLineTotal } from './money';
 import { logActivity } from './activity-logger';
+import { syncLeadNextStepCallback } from './lead-next-step';
 import { getOrganizationSettings, buildQuoteSenderSnapshot } from './settings-service';
 
 // ---------------------------------------------------------------------------
@@ -94,6 +95,7 @@ export interface CreateQuoteItemInput {
 export interface CreateQuoteInput {
   leadId?: string;
   companyId?: string;
+  projectId?: string;
   title: string;
   items: CreateQuoteItemInput[];
   validUntil?: string;
@@ -119,12 +121,24 @@ export async function createQuote(
   const senderSnapshot = buildQuoteSenderSnapshot();
   const senderSnapshotJson = JSON.stringify(senderSnapshot);
 
+  // Un preventivo legato a un progetto eredita il cliente del progetto
+  let linkedProject: { id: string; leadId: string | null; companyId: string | null } | undefined;
+  if (input.projectId) {
+    linkedProject = db
+      .select({ id: projects.id, leadId: projects.leadId, companyId: projects.companyId })
+      .from(projects)
+      .where(eq(projects.id, input.projectId))
+      .get();
+    if (!linkedProject) throw new Error('Progetto non trovato');
+  }
+
   // 1. Insert Quote
   const newQuote = {
     id: quoteId,
     quoteNumber,
-    leadId: input.leadId || null,
-    companyId: input.companyId || null,
+    leadId: input.leadId || linkedProject?.leadId || null,
+    companyId: input.companyId || linkedProject?.companyId || null,
+    projectId: linkedProject?.id || null,
     title: input.title,
     status: 'bozza' as const,
     currentVersionNumber: 1,
@@ -486,9 +500,10 @@ export async function recordClientAcceptance(
   if (quote.leadId) {
     try {
       db.update(leads)
-        .set({ status: 'convertito', updatedAt: now })
+        .set({ status: 'convertito', nextAction: null, nextActionDate: null, updatedAt: now })
         .where(eq(leads.id, quote.leadId))
         .run();
+      syncLeadNextStepCallback(quote.leadId, currentUser.userId);
     } catch {}
   }
 
@@ -598,9 +613,30 @@ export async function convertQuoteToOrder(
     details: { code: orderCode, quoteNumber: quote.quoteNumber, agreedValue: quote.totalAmount },
   });
 
-  // Optional: Auto-create initial project from template
-  let initialProject = null;
-  if (options.createInitialProject) {
+  // Se il preventivo è già legato a un progetto, la commessa si collega a quel progetto
+  let initialProject: any = null;
+  const linkedProject = quote.projectId
+    ? db.select().from(projects).where(eq(projects.id, quote.projectId)).get()
+    : undefined;
+  if (linkedProject) {
+    db.update(projects)
+      .set({
+        orderId: linkedProject.orderId || orderId,
+        companyId: linkedProject.companyId || quote.companyId || null,
+        leadId: linkedProject.leadId || quote.leadId || null,
+        updatedAt: now,
+      })
+      .where(eq(projects.id, linkedProject.id))
+      .run();
+    initialProject = { ...linkedProject, orderId: linkedProject.orderId || orderId };
+    await logActivity({
+      entityType: 'project',
+      entityId: linkedProject.id,
+      action: 'project_linked_to_order',
+      performedBy: currentUser.userId,
+      details: { orderCode, quoteNumber: quote.quoteNumber },
+    });
+  } else if (options.createInitialProject) {
     const projectId = `prj_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const projectCode = generateProjectCode();
     const projectTitle = options.initialProjectTitle || `Progetto: ${quote.title}`;

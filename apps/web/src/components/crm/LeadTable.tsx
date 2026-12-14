@@ -315,9 +315,10 @@ export function LeadTable({ leads, onRefresh }: LeadTableProps) {
             { label: 'Tutti gli Stati', value: 'all' },
             { label: 'Nuovo (Da Arricchire)', value: 'nuovo' },
             { label: 'Arricchito con AI', value: 'arricchito' },
-            { label: 'In Contatto', value: 'in_contatto' },
+            { label: 'Contattato', value: 'in_contatto' },
             { label: 'Qualificato', value: 'qualificato' },
-            { label: 'Convertito', value: 'convertito' },
+            { label: 'Preventivo inviato', value: 'proposta' },
+            { label: 'Vinto', value: 'convertito' },
             { label: 'Perso', value: 'perso' },
           ]}
         />

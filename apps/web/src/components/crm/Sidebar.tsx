@@ -44,16 +44,16 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
   const anagraficheNav = [
     {
-      label: 'Aziende & Clienti',
-      href: '/crm/companies',
-      icon: Building2,
-      active: pathname.startsWith('/crm/companies'),
-    },
-    {
-      label: 'Leads & Pipeline',
+      label: 'Prospect & Pipeline',
       href: '/crm/leads',
       icon: Users,
       active: pathname.startsWith('/crm/leads'),
+    },
+    {
+      label: 'Clienti',
+      href: '/crm/companies',
+      icon: Building2,
+      active: pathname.startsWith('/crm/companies'),
     },
     {
       label: 'Calendario & Chiamate',

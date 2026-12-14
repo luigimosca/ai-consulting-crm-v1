@@ -17,6 +17,7 @@ import {
 import { eq, ne, and, desc, asc, gte, lte, or, inArray } from 'drizzle-orm';
 import { UserSessionPayload } from './auth';
 import { logActivity } from './activity-logger';
+import { onLeadNextStepCallbackCompleted } from './lead-next-step';
 import {
   isGoogleCalendarConnected,
   removeAppointmentFromGoogle,
@@ -694,6 +695,10 @@ export async function updateCallback(
     .set(updateData)
     .where(eq(crmCallbacks.id, id))
     .run();
+
+  if (input.status === 'completed' && existing.status !== 'completed') {
+    onLeadNextStepCallbackCompleted(id);
+  }
 
   await logActivity({
     entityType: 'crm_callback',

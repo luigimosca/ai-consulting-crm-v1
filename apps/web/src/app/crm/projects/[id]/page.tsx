@@ -41,6 +41,7 @@ import {
   RefreshCw,
   Inbox,
   Megaphone,
+  Receipt,
   MoreHorizontal,
   X,
 } from 'lucide-react';
@@ -50,6 +51,7 @@ import { ProjectTeamTab } from '@/components/crm/ProjectTeamTab';
 import { ProjectAccessesTab } from '@/components/crm/ProjectAccessesTab';
 import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
 import { ProjectTasksPanel, todayKey, dueState, formatDueLabel } from '@/components/crm/ProjectTasksPanel';
+import { ProjectQuotesPanel } from '@/components/crm/ProjectQuotesPanel';
 
 export default function ProjectDetailPage({
   params,
@@ -62,7 +64,8 @@ export default function ProjectDetailPage({
   const [projectData, setProjectData] = useState<any>(null);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'gantt' | 'documents' | 'materials' | 'accesses' | 'team' | 'marketing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'gantt' | 'quotes' | 'documents' | 'materials' | 'accesses' | 'team' | 'marketing'>('overview');
+  const [quotesCount, setQuotesCount] = useState<number | null>(null);
 
   // Process Templates State
   const [appliedTemplates, setAppliedTemplates] = useState<any[]>([]);
@@ -194,6 +197,14 @@ export default function ProjectDetailPage({
 
   useEffect(() => {
     fetchProject();
+  }, [id]);
+
+  // Numero di preventivi collegati, per l'etichetta della scheda
+  useEffect(() => {
+    fetch(`/api/quotes?projectId=${encodeURIComponent(id)}`)
+      .then((res) => (res.ok ? res.json() : { quotes: [] }))
+      .then((data) => setQuotesCount((data.quotes || []).filter((q: any) => q.projectId === id).length))
+      .catch(() => {});
   }, [id]);
 
   // The orders list is only needed by the "link to order" dialog: load it when it opens.
@@ -808,6 +819,7 @@ export default function ProjectDetailPage({
     { key: 'overview', label: 'Panoramica', icon: <FolderKanban className="h-4 w-4" /> },
     { key: 'tasks', label: `Attività (${openTasks.length})`, icon: <ListTodo className="h-4 w-4" /> },
     { key: 'gantt', label: 'Gantt', icon: <Calendar className="h-4 w-4" /> },
+    { key: 'quotes', label: quotesCount === null ? 'Preventivi' : `Preventivi (${quotesCount})`, icon: <Receipt className="h-4 w-4" /> },
     { key: 'documents', label: `Documenti (${documents.length})`, icon: <FileText className="h-4 w-4" /> },
     { key: 'materials', label: 'Richieste cliente', icon: <Inbox className="h-4 w-4" /> },
     { key: 'team', label: 'Team', icon: <Users className="h-4 w-4" /> },
@@ -1312,6 +1324,17 @@ export default function ProjectDetailPage({
             onAddTask={handleOpenCreateTask}
           />
         </div>
+      )}
+
+      {activeTab === 'quotes' && (
+        <ProjectQuotesPanel
+          projectId={id}
+          leadId={project.leadId}
+          companyId={project.companyId}
+          clientName={clientName}
+          onCountChange={setQuotesCount}
+          onError={setPageError}
+        />
       )}
 
       {/* TAB 4: DOCUMENTI & FILE */}

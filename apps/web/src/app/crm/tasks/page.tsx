@@ -26,6 +26,7 @@ import {
   todayKey,
 } from '@/components/crm/ProjectTasksPanel';
 import { TaskEditorDialog, EditableTask } from '@/components/crm/TaskEditorDialog';
+import { LeadFollowUps } from '@/components/crm/LeadFollowUps';
 
 type Task = EditableTask & {
   projectCode?: string | null;
@@ -479,6 +480,9 @@ export default function TasksPage() {
           </select>
         </div>
       </div>
+
+      {/* Prospect da ricontattare (prossimi passi dei lead) */}
+      {view !== 'board' && filter !== 'done' && <LeadFollowUps onError={setPageError} />}
 
       {/* Content */}
       {isLoading && tasks.length === 0 ? (

@@ -23,10 +23,11 @@ export function formatSector(sector: string): string {
 export function formatStatus(status: string): string {
   const map: Record<string, string> = {
     nuovo: 'Nuovo',
-    arricchito: 'Arricchito',
-    in_contatto: 'In Contatto',
+    arricchito: 'Nuovo (arricchito)',
+    in_contatto: 'Contattato',
     qualificato: 'Qualificato',
-    convertito: 'Convertito',
+    proposta: 'Preventivo inviato',
+    convertito: 'Vinto',
     perso: 'Perso',
   };
   return map[status] || status;
@@ -42,6 +43,8 @@ export function getStatusBadgeVariant(status: string): 'default' | 'secondary' |
       return 'warning';
     case 'qualificato':
       return 'success';
+    case 'proposta':
+      return 'warning';
     case 'convertito':
       return 'success';
     case 'perso':

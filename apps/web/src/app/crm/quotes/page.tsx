@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -34,6 +35,10 @@ export default function QuotesListPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [leadsList, setLeadsList] = useState<any[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [projectsList, setProjectsList] = useState<any[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const router = useRouter();
   const [quoteTitle, setQuoteTitle] = useState('');
   const [validUntilDate, setValidUntilDate] = useState('');
   const [items, setItems] = useState<any[]>([
@@ -87,8 +92,35 @@ export default function QuotesListPage() {
 
   useEffect(() => {
     fetchQuotes();
-    fetchLeads();
   }, [statusFilter]);
+
+  // Ricerca immediata mentre si scrive
+  useEffect(() => {
+    const t = setTimeout(fetchQuotes, 250);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    fetchLeads();
+    fetch('/api/projects')
+      .then((res) => (res.ok ? res.json() : { projects: [] }))
+      .then((data) => setProjectsList(data.projects || []))
+      .catch(() => setProjectsList([]));
+    // Apertura dal progetto o dal lead: /crm/quotes?new=1&projectId=...&leadId=...
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('new') === '1') {
+      setSelectedProjectId(params.get('projectId') || '');
+      setSelectedLeadId(params.get('leadId') || '');
+      if (params.get('title')) setQuoteTitle(params.get('title') || '');
+      setIsModalOpen(true);
+    }
+  }, []);
+
+  const handleProjectChange = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    const prj = projectsList.find((p) => p.id === projectId);
+    if (prj?.leadId) setSelectedLeadId(prj.leadId);
+  };
 
   const handleAddItem = () => {
     setItems([
@@ -129,6 +161,7 @@ export default function QuotesListPage() {
     if (!quoteTitle.trim() || items.length === 0) return;
 
     setIsSubmitting(true);
+    setCreateError(null);
     try {
       const formattedItems = items.map((it) => ({
         description: it.description,
@@ -143,20 +176,23 @@ export default function QuotesListPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           leadId: selectedLeadId || null,
+          projectId: selectedProjectId || null,
           title: quoteTitle,
           validUntil: validUntilDate || null,
           items: formattedItems,
         }),
       });
 
-      if (res.ok) {
-        setIsModalOpen(false);
-        setQuoteTitle('');
-        setSelectedLeadId('');
-        fetchQuotes();
-      }
-    } catch (err) {
-      console.error('Error creating quote:', err);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Impossibile creare il preventivo');
+      setIsModalOpen(false);
+      setQuoteTitle('');
+      setSelectedLeadId('');
+      setSelectedProjectId('');
+      if (data.quote?.id) router.push(`/crm/quotes/${data.quote.id}`);
+      else fetchQuotes();
+    } catch (err: any) {
+      setCreateError(err.message || 'Impossibile creare il preventivo');
     } finally {
       setIsSubmitting(false);
     }
@@ -275,11 +311,20 @@ export default function QuotesListPage() {
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="font-semibold text-slate-200">{q.title}</div>
-                      {q.leadCompanyName && (
-                        <div className="flex items-center gap-1 text-xs text-slate-400 mt-0.5">
+                      {(q.companyName || q.leadCompanyName) && (
+                        <div className="flex items-center gap-1 text-xs text-slate-300 mt-0.5">
                           <Building2 className="h-3 w-3" />
-                          <span>{q.leadCompanyName}</span>
+                          <span>{q.companyName || q.leadCompanyName}</span>
                         </div>
+                      )}
+                      {q.projectTitle && (
+                        <Link
+                          href={`/crm/projects/${q.projectId}`}
+                          className="flex items-center gap-1 text-xs text-blue-300 hover:underline mt-0.5"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>Progetto: {q.projectTitle}</span>
+                        </Link>
                       )}
                     </td>
                     <td className="py-3.5 px-4">
@@ -321,8 +366,28 @@ export default function QuotesListPage() {
         size="4xl"
       >
         <form onSubmit={handleCreateQuote} className="space-y-5">
+          {createError && (
+            <div role="alert" className="rounded-lg border border-rose-700 bg-rose-950/60 px-3 py-2 text-sm text-rose-100">
+              {createError}
+            </div>
+          )}
           {/* General info fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-300 mb-1">Progetto</label>
+              <Select
+                value={selectedProjectId}
+                onChange={(e) => handleProjectChange(e.target.value)}
+                className="bg-slate-950 border-slate-700 text-xs"
+              >
+                <option value="">Nessun progetto (opzionale)</option>
+                {projectsList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </Select>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1">
                 Lead / Azienda Cliente

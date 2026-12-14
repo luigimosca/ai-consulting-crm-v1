@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { db, leads, companies, financialIndicators, publicContacts, decisionMakers, users } from '@ai-crm/db';
+import { db, leads, companies, financialIndicators, publicContacts, decisionMakers, users, quotes, projects } from '@ai-crm/db';
+import { and, isNull } from 'drizzle-orm';
+import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { eq } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
@@ -84,9 +86,23 @@ export async function POST(
 
     // Update lead status to convertito
     db.update(leads)
-      .set({ status: 'convertito', updatedAt: now })
+      .set({ status: 'convertito', nextAction: null, nextActionDate: null, updatedAt: now })
       .where(eq(leads.id, id))
       .run();
+    syncLeadNextStepCallback(id, user.userId);
+
+    // Preventivi e progetti del prospect passano al cliente
+    const clientId = existingCompany!.id;
+    const linkedQuotes = db
+      .update(quotes)
+      .set({ companyId: clientId, updatedAt: now })
+      .where(and(eq(quotes.leadId, id), isNull(quotes.companyId)))
+      .run().changes;
+    const linkedProjects = db
+      .update(projects)
+      .set({ companyId: clientId, updatedAt: now })
+      .where(and(eq(projects.leadId, id), isNull(projects.companyId)))
+      .run().changes;
 
     await logActivity({
       entityType: 'lead',
@@ -100,6 +116,8 @@ export async function POST(
       success: true,
       message: 'Lead convertito con successo in Azienda Cliente',
       company: existingCompany,
+      linkedQuotes,
+      linkedProjects,
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {

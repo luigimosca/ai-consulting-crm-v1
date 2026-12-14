@@ -9,9 +9,10 @@ import {
   leads,
   companies,
   users,
+  projects,
 } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, checkUserProjectAccess } from '@/lib/auth';
 import { calcQuoteTotals, calcLineTotal } from '@/lib/money';
 import {
   requestInternalApproval,
@@ -91,6 +92,14 @@ export async function GET(
       company = db.select().from(companies).where(eq(companies.id, quote.companyId)).get();
     }
 
+    const project = quote.projectId
+      ? db
+          .select({ id: projects.id, title: projects.title, code: projects.code })
+          .from(projects)
+          .where(eq(projects.id, quote.projectId))
+          .get() || null
+      : null;
+
     // Determine Sender Settings / Snapshot
     // If quote is non-draft (inviato, accettato, etc.), find matching frozen version snapshot
     let senderSettings = null;
@@ -124,6 +133,7 @@ export async function GET(
       order,
       lead,
       company,
+      project,
     });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
@@ -252,6 +262,35 @@ export async function POST(
     const { action } = body;
 
     switch (action) {
+      case 'link_project': {
+        // Collega o scollega il preventivo da un progetto (non tocca voci né versioni)
+        const quote = db.select().from(quotes).where(eq(quotes.id, id)).get();
+        if (!quote) return NextResponse.json({ error: 'Preventivo non trovato' }, { status: 404 });
+        const projectId: string | null = body.projectId || null;
+        let prj: { id: string; leadId: string | null; companyId: string | null } | undefined;
+        if (projectId) {
+          prj = db
+            .select({ id: projects.id, leadId: projects.leadId, companyId: projects.companyId })
+            .from(projects)
+            .where(eq(projects.id, projectId))
+            .get();
+          if (!prj) return NextResponse.json({ error: 'Progetto non trovato' }, { status: 404 });
+          if (!checkUserProjectAccess(user, projectId, 'editor')) {
+            return NextResponse.json({ error: 'Non hai accesso a questo progetto' }, { status: 403 });
+          }
+        }
+        db.update(quotes)
+          .set({
+            projectId,
+            leadId: quote.leadId || prj?.leadId || null,
+            companyId: quote.companyId || prj?.companyId || null,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(quotes.id, id))
+          .run();
+        return NextResponse.json({ success: true, projectId });
+      }
+
       case 'request_approval': {
         const res = await requestInternalApproval(id, user);
         return NextResponse.json(res);

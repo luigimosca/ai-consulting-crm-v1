@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Select } from '@/components/ui/Select';
 import { Input } from '@/components/ui/Input';
 import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
+import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
 import { generateOutreachMessage } from '@ai-crm/ai';
 import {
   Building2,
@@ -717,23 +718,10 @@ export default function LeadDetailPage({
             </div>
           </div>
 
-          {/* Status Changer */}
-          <div className="w-full sm:w-48 space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-400">Stato Lead</label>
-            <Select
-              value={lead.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
-              options={[
-                { label: 'Nuovo', value: 'nuovo' },
-                { label: 'Arricchito', value: 'arricchito' },
-                { label: 'In Contatto', value: 'in_contatto' },
-                { label: 'Qualificato', value: 'qualificato' },
-                { label: 'Convertito (Cliente)', value: 'convertito' },
-                { label: 'Perso', value: 'perso' },
-              ]}
-            />
-          </div>
         </div>
+
+        {/* Trattativa: fase, prossimo passo, referente, valore, azioni */}
+        <LeadDealPanel lead={lead} onLeadChange={setLead} />
 
         {/* Contact Info Pills Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-xs">

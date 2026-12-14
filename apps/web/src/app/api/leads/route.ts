@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
-import { db, leads, companies, demoRequests, websiteAnalysis, decisionMakers } from '@ai-crm/db';
+import { db, leads, companies, demoRequests, websiteAnalysis, decisionMakers, quotes, users } from '@ai-crm/db';
 import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
+import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,21 @@ export async function GET(request: Request) {
       // decisionMakers table might be empty
     }
 
+    // Preventivi per lead: numero e valore di quelli ancora aperti
+    const quotesByLead = new Map<string, { count: number; openValue: number; accepted: number }>();
+    for (const q of db
+      .select({ leadId: quotes.leadId, status: quotes.status, totalAmount: quotes.totalAmount })
+      .from(quotes)
+      .all()) {
+      if (!q.leadId) continue;
+      const s = quotesByLead.get(q.leadId) || { count: 0, openValue: 0, accepted: 0 };
+      s.count += 1;
+      if (['bozza', 'in_approvazione_interna', 'approvato_internamente', 'inviato'].includes(q.status)) s.openValue += q.totalAmount || 0;
+      if (q.status === 'accettato') s.accepted += q.totalAmount || 0;
+      quotesByLead.set(q.leadId, s);
+    }
+    const userNames = new Map(db.select({ id: users.id, name: users.name }).from(users).all().map((u) => [u.id, u.name]));
+
     const enrichedLeads = allLeads.map((l) => {
       const w = analysisByLead.get(l.id);
       const dm = dmByLead.get(l.id);
@@ -74,6 +90,10 @@ export async function GET(request: Request) {
 
       return {
         ...l,
+        ownerName: l.ownerId ? userNames.get(l.ownerId) || null : null,
+        quotesCount: quotesByLead.get(l.id)?.count || 0,
+        openQuotesValue: quotesByLead.get(l.id)?.openValue || 0,
+        acceptedQuotesValue: quotesByLead.get(l.id)?.accepted || 0,
         isEcommerce: isEcom,
         ecommercePlatform: platform,
         cms: w?.cms || null,
@@ -104,6 +124,7 @@ export async function GET(request: Request) {
       filtered = filtered.filter(
         (l) =>
           (l.companyName && l.companyName.toLowerCase().includes(q)) ||
+          (l.contactName && l.contactName.toLowerCase().includes(q)) ||
           (l.city && l.city.toLowerCase().includes(q)) ||
           (l.email && l.email.toLowerCase().includes(q)) ||
           (l.ecommercePlatform && l.ecommercePlatform.toLowerCase().includes(q))
@@ -142,6 +163,12 @@ export async function POST(request: Request) {
       address,
       city,
       notes,
+      contactName,
+      contactRole,
+      nextAction,
+      nextActionDate,
+      estimatedValue,
+      ownerId,
     } = body;
 
     if (!companyName) {
@@ -193,11 +220,21 @@ export async function POST(request: Request) {
       address: address || null,
       city: city || null,
       notes: notes || null,
+      contactName: contactName || null,
+      contactRole: contactRole || null,
+      nextAction: nextAction || null,
+      nextActionDate: nextActionDate || null,
+      estimatedValue:
+        estimatedValue === undefined || estimatedValue === null || estimatedValue === ''
+          ? null
+          : Math.max(0, Math.round(Number(estimatedValue)) || 0),
+      ownerId: ownerId || auth.userId || null,
       createdAt: now,
       updatedAt: now,
     };
 
     db.insert(leads).values(newLead).run();
+    if (newLead.nextActionDate) syncLeadNextStepCallback(newLeadId, auth.userId);
 
     // Also create company record
     const newCompanyId = `comp_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;

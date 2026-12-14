@@ -32,8 +32,16 @@ export const leads = sqliteTable('leads', {
   }).notNull().default('local_services'),
   score: integer('score').notNull().default(0),
   status: text('status', { 
-    enum: ['nuovo', 'arricchito', 'in_contatto', 'qualificato', 'convertito', 'perso'] 
+    enum: ['nuovo', 'arricchito', 'in_contatto', 'qualificato', 'proposta', 'convertito', 'perso'] 
   }).notNull().default('nuovo'),
+  contactName: text('contact_name'),
+  contactRole: text('contact_role'),
+  nextAction: text('next_action'),
+  nextActionDate: text('next_action_date'),
+  estimatedValue: integer('estimated_value'), // in centesimi
+  ownerId: text('owner_id'),
+  lostReason: text('lost_reason'),
+  lastContactAt: text('last_contact_at'),
   phone: text('phone'),
   email: text('email'),
   address: text('address'),
@@ -334,6 +342,7 @@ export const quotes = sqliteTable(
     quoteNumber: text('quote_number').notNull().unique(),
     leadId: text('lead_id').references(() => leads.id),
     companyId: text('company_id').references(() => companies.id),
+    projectId: text('project_id'),
     title: text('title').notNull(),
     status: text('status', {
       enum: ['bozza', 'in_approvazione_interna', 'approvato_internamente', 'inviato', 'accettato', 'rifiutato', 'scaduto']

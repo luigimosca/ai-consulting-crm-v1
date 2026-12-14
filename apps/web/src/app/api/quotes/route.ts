@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, quotes, leads, companies, users } from '@ai-crm/db';
+import { db, quotes, leads, companies, users, projects } from '@ai-crm/db';
 import { eq, desc, like, or, and } from 'drizzle-orm';
 import { requireAuth } from '@/lib/auth';
 import { createQuote } from '@/lib/quotes-service';
@@ -11,6 +11,7 @@ export async function GET(request: Request) {
     const user = await requireAuth();
     const { searchParams } = new URL(request.url);
     const leadId = searchParams.get('leadId');
+    const projectId = searchParams.get('projectId');
     const status = searchParams.get('status');
     const q = searchParams.get('q');
 
@@ -21,6 +22,7 @@ export async function GET(request: Request) {
         title: quotes.title,
         leadId: quotes.leadId,
         companyId: quotes.companyId,
+        projectId: quotes.projectId,
         status: quotes.status,
         currentVersionNumber: quotes.currentVersionNumber,
         subtotal: quotes.subtotal,
@@ -36,16 +38,35 @@ export async function GET(request: Request) {
         createdAt: quotes.createdAt,
         updatedAt: quotes.updatedAt,
         leadCompanyName: leads.companyName,
+        companyName: companies.name,
+        projectTitle: projects.title,
         creatorName: users.name,
       })
       .from(quotes)
       .leftJoin(leads, eq(quotes.leadId, leads.id))
+      .leftJoin(companies, eq(quotes.companyId, companies.id))
+      .leftJoin(projects, eq(quotes.projectId, projects.id))
       .leftJoin(users, eq(quotes.createdBy, users.id))
       .orderBy(desc(quotes.createdAt))
       .all();
 
     if (leadId) {
       allQuotes = allQuotes.filter((item) => item.leadId === leadId);
+    }
+
+    // Preventivi di un progetto: quelli collegati al progetto e quelli dello stesso cliente
+    if (projectId) {
+      const prj = db
+        .select({ leadId: projects.leadId, companyId: projects.companyId })
+        .from(projects)
+        .where(eq(projects.id, projectId))
+        .get();
+      allQuotes = allQuotes.filter(
+        (item) =>
+          item.projectId === projectId ||
+          (!item.projectId &&
+            ((prj?.leadId && item.leadId === prj.leadId) || (prj?.companyId && item.companyId === prj.companyId)))
+      );
     }
 
     if (status && status !== 'all') {
@@ -58,7 +79,9 @@ export async function GET(request: Request) {
         (item) =>
           item.quoteNumber.toLowerCase().includes(term) ||
           item.title.toLowerCase().includes(term) ||
-          (item.leadCompanyName && item.leadCompanyName.toLowerCase().includes(term))
+          (item.leadCompanyName && item.leadCompanyName.toLowerCase().includes(term)) ||
+          (item.companyName && item.companyName.toLowerCase().includes(term)) ||
+          (item.projectTitle && item.projectTitle.toLowerCase().includes(term))
       );
     }
 
@@ -85,8 +108,9 @@ export async function POST(request: Request) {
 
     const result = await createQuote(
       {
-        leadId: body.leadId,
-        companyId: body.companyId,
+        leadId: body.leadId || undefined,
+        companyId: body.companyId || undefined,
+        projectId: body.projectId || undefined,
         title: body.title,
         items: body.items,
         validUntil: body.validUntil,
