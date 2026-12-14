@@ -2,9 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BookUser, ChevronRight, Loader2, Mail, MessageCircle, Phone, Search, Sparkles, X } from 'lucide-react';
+import { BookUser, CheckCircle2, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, Search, Sparkles, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { CallLink, CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
+import { CallLink, CALL_LOGGED_EVENT, logIncomingCall } from '@/components/crm/CallTracker';
 
 type Kind = 'prospect' | 'partner' | 'cliente';
 type Filter = 'tutti' | Kind | 'senza_telefono';
@@ -61,6 +61,14 @@ function waNumber(phone: string): string {
   return `39${d}`;
 }
 
+/** Solo cifre, senza prefisso italiano: "+39 333 1234567" e "3331234567" coincidono. */
+function phoneDigits(v: string): string {
+  let d = v.replace(/\D/g, '');
+  if (d.startsWith('0039')) d = d.slice(4);
+  else if (d.startsWith('39') && d.length >= 11) d = d.slice(2);
+  return d;
+}
+
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -77,6 +85,9 @@ export default function RubricaPage() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('tutti');
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const [picking, setPicking] = useState(false); // "Chiamata ricevuta": tocca chi ti ha chiamato
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -95,7 +106,14 @@ export default function RubricaPage() {
 
   useEffect(() => {
     load();
-    const onLogged = () => load(true);
+    const onLogged = (e: Event) => {
+      load(true);
+      const d = (e as CustomEvent).detail || {};
+      if (d.direction === 'inbound') {
+        setNotice(d.leadId || d.companyId ? `Chiamata di ${d.name} registrata nella sua scheda.` : `Chiamata da ${d.name} registrata.`);
+        window.setTimeout(() => setNotice(null), 5000);
+      }
+    };
     window.addEventListener(CALL_LOGGED_EVENT, onLogged);
     return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
   }, [load]);
@@ -103,11 +121,11 @@ export default function RubricaPage() {
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return contacts;
-    const digits = q.replace(/\D/g, '');
+    const digits = phoneDigits(q);
     return contacts.filter(
       (c) =>
         [c.name, c.company, c.role, c.email, c.city].some((v) => v && v.toLowerCase().includes(q)) ||
-        (digits.length >= 3 && c.phone && c.phone.replace(/\D/g, '').includes(digits))
+        (digits.length >= 3 && c.phone && phoneDigits(c.phone).includes(digits))
     );
   }, [contacts, query]);
 
@@ -141,6 +159,29 @@ export default function RubricaPage() {
   const presentLetters = new Set(groups.map((g) => g.letter));
   const jumpTo = (letter: string) => sectionRefs.current[letter]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
+  const startPicking = () => {
+    setPicking(true);
+    setQuery('');
+    setFilter('tutti');
+    window.setTimeout(() => searchRef.current?.focus(), 50);
+  };
+  const stopPicking = () => {
+    setPicking(false);
+    setQuery('');
+  };
+  const pick = (c: Contact) => {
+    setPicking(false);
+    setQuery('');
+    logIncomingCall({
+      leadId: c.leadId,
+      companyId: c.companyId,
+      name: c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name,
+      phone: c.phone || '',
+    });
+  };
+  const typedNumber = query.replace(/[^\d+]/g, '');
+  const queryIsNumber = /^[\d\s+./-]+$/.test(query.trim()) && phoneDigits(query).length >= 6;
+
   const chips: Array<{ key: Filter; label: string }> = [
     { key: 'tutti', label: 'Tutti' },
     { key: 'prospect', label: 'Prospect' },
@@ -160,15 +201,42 @@ export default function RubricaPage() {
             {contacts.length} {contacts.length === 1 ? 'contatto' : 'contatti'}
           </span>
         )}
+        {!picking && (
+          <button
+            type="button"
+            onClick={startPicking}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+          >
+            <PhoneIncoming className="h-4 w-4" /> Chiamata ricevuta
+          </button>
+        )}
       </div>
 
+      {notice && (
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-4 py-2.5 text-sm text-emerald-100">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> {notice}
+        </div>
+      )}
+
       <div className="sticky top-0 z-20 -mx-1 space-y-2 bg-[#070a12]/95 px-1 pb-2 pt-1 backdrop-blur">
+        {picking && (
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-3 py-2.5 text-sm text-emerald-100">
+            <PhoneIncoming className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            <span className="flex-1">
+              <strong>Chi ti ha chiamato?</strong> Scrivi il nome o le ultime cifre del numero, poi tocca il contatto.
+            </span>
+            <button type="button" onClick={stopPicking} className="shrink-0 rounded-md px-2 py-0.5 text-emerald-200 hover:bg-emerald-900/60">
+              Annulla
+            </button>
+          </div>
+        )}
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
+            ref={searchRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cerca nome, azienda, telefono, email…"
+            placeholder={picking ? 'Nome o numero di chi ha chiamato…' : 'Cerca nome, azienda, telefono, email…'}
             aria-label="Cerca nella rubrica"
             className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-9 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
           />
@@ -213,6 +281,22 @@ export default function RubricaPage() {
       ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-300">
           {query ? `Nessun contatto trovato per “${query}”.` : 'Nessun contatto in questa vista.'}
+          {picking && queryIsNumber && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setPicking(false);
+                  setQuery('');
+                  logIncomingCall({ name: typedNumber, phone: typedNumber });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+              >
+                <PhoneIncoming className="h-4 w-4" /> Registra solo il numero
+              </button>
+              <p className="mt-2 text-xs text-slate-400">La chiamata resta nello storico chiamate, senza scheda collegata.</p>
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex gap-2">
@@ -229,7 +313,7 @@ export default function RubricaPage() {
                 <h2 className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{g.letter}</h2>
                 <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
                   {g.items.map((c) => (
-                    <ContactRow key={c.id} c={c} />
+                    <ContactRow key={c.id} c={c} onPick={picking ? () => pick(c) : undefined} />
                   ))}
                 </ul>
               </section>
@@ -261,13 +345,12 @@ export default function RubricaPage() {
   );
 }
 
-function ContactRow({ c }: { c: Contact }) {
+function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
   const sub = [c.role, c.company].filter(Boolean).join(' · ');
   const btn =
     'inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white';
-  return (
-    <li className="flex items-center gap-3 px-3 py-2.5">
-      <Link href={c.href} className="flex min-w-0 flex-1 items-center gap-3">
+  const body = (
+    <>
         <span
           aria-hidden
           className={cn(
@@ -296,8 +379,29 @@ function ContactRow({ c }: { c: Contact }) {
             {c.city && <span className="truncate text-slate-500">{c.city}</span>}
           </span>
         </span>
-      </Link>
+    </>
+  );
+  return (
+    <li className={cn('flex items-center gap-3 px-3 py-2.5', onPick && 'hover:bg-emerald-950/30')}>
+      {onPick ? (
+        <button type="button" onClick={onPick} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+          {body}
+        </button>
+      ) : (
+        <Link href={c.href} className="flex min-w-0 flex-1 items-center gap-3">
+          {body}
+        </Link>
+      )}
 
+      {onPick ? (
+        <button
+          type="button"
+          onClick={onPick}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-600/60 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/40"
+        >
+          <PhoneIncoming className="h-3.5 w-3.5" /> Registra
+        </button>
+      ) : (
       <div className="flex shrink-0 items-center gap-1.5">
         {c.phone ? (
           <CallLink
@@ -327,6 +431,7 @@ function ContactRow({ c }: { c: Contact }) {
           <ChevronRight className="h-4 w-4" />
         </Link>
       </div>
+      )}
     </li>
   );
 }

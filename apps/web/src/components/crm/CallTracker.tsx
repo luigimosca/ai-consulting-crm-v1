@@ -9,10 +9,11 @@
  *    dal tempo passato fuori) per scegliere l'esito con un tocco e fissare il prossimo passo.
  * Se il telefono non si apre (es. computer senza telefonia), il riepilogo compare subito
  * con un cronometro: si salva a fine chiamata.
+ * Le chiamate ricevute si registrano a mano con logIncomingCall (pulsante "Chiamata ricevuta").
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Phone, PhoneOff, Timer } from 'lucide-react';
+import { Phone, PhoneIncoming, PhoneOff, Timer } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { romeToday, addDays, nextMonday } from '@/components/crm/LeadPipeline';
@@ -22,6 +23,7 @@ const MAX_AGE_MS = 4 * 60 * 60 * 1000; // dopo 4 ore il promemoria non ha più s
 const LEFT_PAGE_GRACE_MS = 2500; // tempo per capire se il telefono si è aperto
 
 export const CALL_LOGGED_EVENT = 'crm:call-logged';
+const INCOMING_CALL_EVENT = 'crm:incoming-call';
 
 export type PendingCall = {
   leadId?: string | null;
@@ -30,7 +32,11 @@ export type PendingCall = {
   phone: string;
   startedAt: number;
   leftAt?: number | null;
+  direction?: 'outbound' | 'inbound';
 };
+
+/** Esiti che hanno senso per una chiamata ricevuta (si è sempre risposto). */
+const INBOUND_OUTCOMES = ['answered_interested', 'callback_requested', 'answered_not_interested', 'wrong_number'];
 
 export const CALL_OUTCOMES: Array<{ value: string; label: string; tone: string }> = [
   { value: 'answered_interested', label: 'Interessato', tone: 'emerald' },
@@ -80,6 +86,11 @@ function writePending(p: PendingCall | null) {
 export function startCall(call: Omit<PendingCall, 'startedAt' | 'leftAt'>) {
   writePending({ ...call, phone: call.phone.replace(/\s+/g, ''), startedAt: Date.now(), leftAt: null });
   window.dispatchEvent(new Event('crm:call-started'));
+}
+
+/** Apre il riepilogo per registrare una chiamata ricevuta. */
+export function logIncomingCall(call: { leadId?: string | null; companyId?: string | null; name: string; phone: string }) {
+  window.dispatchEvent(new CustomEvent(INCOMING_CALL_EVENT, { detail: call }));
 }
 
 /** Link "Chiama" che apre il telefono e poi chiede com'è andata. */
@@ -171,7 +182,15 @@ export function CallLogHost() {
     window.addEventListener('focus', checkReturn);
     window.addEventListener('pageshow', checkReturn);
     window.addEventListener('crm:call-started', onStarted);
+    const onIncoming = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      setCall({ ...d, phone: String(d.phone || '').replace(/\s+/g, ''), startedAt: Date.now(), leftAt: null, direction: 'inbound' });
+      setLive(false);
+      setFrozenSeconds(0);
+    };
+    window.addEventListener(INCOMING_CALL_EVENT, onIncoming);
     return () => {
+      window.removeEventListener(INCOMING_CALL_EVENT, onIncoming);
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('blur', onHide);
       document.removeEventListener('visibilitychange', checkReturn);
@@ -190,7 +209,8 @@ export function CallLogHost() {
   }, [call, live]);
 
   const close = () => {
-    writePending(null);
+    // Una chiamata ricevuta non tocca l'eventuale chiamata in uscita in sospeso
+    if (call?.direction !== 'inbound') writePending(null);
     setCall(null);
     setLive(false);
   };
@@ -212,6 +232,8 @@ function CallSummaryDialog({
   onClose: () => void;
 }) {
   const today = romeToday();
+  const inbound = call.direction === 'inbound';
+  const outcomes = inbound ? CALL_OUTCOMES.filter((o) => INBOUND_OUTCOMES.includes(o.value)) : CALL_OUTCOMES;
   const [outcome, setOutcome] = useState('');
   const [minutes, setMinutes] = useState<string>('');
   const [notes, setNotes] = useState('');
@@ -252,14 +274,20 @@ function CallSummaryDialog({
     setSaving(true);
     setError(null);
     try {
-      const durationSeconds = minutes.trim() !== '' ? Math.max(0, Math.round(Number(minutes.replace(',', '.')) * 60)) : seconds;
+      const typed = Number(minutes.replace(',', '.'));
+      if (minutes.trim() !== '' && !Number.isFinite(typed)) {
+        setSaving(false);
+        setError('Scrivi la durata in minuti, ad esempio 5.');
+        return;
+      }
+      const durationSeconds = minutes.trim() !== '' ? Math.max(0, Math.round(typed * 60)) : seconds;
       const res = await fetch('/api/activities/calls', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           leadId: call.leadId || undefined,
           companyId: call.companyId || undefined,
-          direction: 'outbound',
+          direction: inbound ? 'inbound' : 'outbound',
           phoneNumber: call.phone,
           callOutcome: outcome,
           durationSeconds,
@@ -281,7 +309,11 @@ function CallSummaryDialog({
         if (!r2.ok) throw new Error('Chiamata salvata, ma il prossimo passo non è stato aggiornato');
       }
 
-      window.dispatchEvent(new CustomEvent(CALL_LOGGED_EVENT, { detail: { leadId: call.leadId, companyId: call.companyId } }));
+      window.dispatchEvent(
+        new CustomEvent(CALL_LOGGED_EVENT, {
+          detail: { leadId: call.leadId, companyId: call.companyId, name: call.name, direction: inbound ? 'inbound' : 'outbound' },
+        })
+      );
       onClose();
     } catch (err: any) {
       setError(err.message || 'Registrazione non riuscita');
@@ -291,8 +323,33 @@ function CallSummaryDialog({
   };
 
   return (
-    <Dialog isOpen onClose={onClose} title={`Com'è andata con ${call.name}?`}>
+    <Dialog isOpen onClose={onClose} title={inbound ? `Chiamata ricevuta da ${call.name}` : `Com'è andata con ${call.name}?`}>
       <form onSubmit={save} className="space-y-4 pt-1">
+        {inbound ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+              <PhoneIncoming className="h-4 w-4 text-emerald-400" />
+              {call.phone && <span className="font-mono">{call.phone}</span>}
+              {call.phone && <span className="text-slate-500">·</span>}
+              <span>adesso</span>
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <label htmlFor="call-minutes" className="text-slate-200">
+                Durata
+              </label>
+              <input
+                id="call-minutes"
+                type="text"
+                inputMode="decimal"
+                value={minutes}
+                onChange={(e) => setMinutes(e.target.value)}
+                placeholder="es. 5"
+                className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100 placeholder:text-slate-500"
+              />
+              <span className="text-slate-400">minuti (facoltativo)</span>
+            </div>
+          </div>
+        ) : (
         <div className="flex items-center gap-2 text-sm text-slate-300">
           <Phone className="h-4 w-4 text-emerald-400" />
           <span className="font-mono">{call.phone}</span>
@@ -308,6 +365,7 @@ function CallSummaryDialog({
             </span>
           )}
         </div>
+        )}
 
         {error && (
           <div role="alert" className="rounded-lg border border-rose-700 bg-rose-950/60 px-3 py-2 text-sm text-rose-100">
@@ -318,7 +376,7 @@ function CallSummaryDialog({
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium text-slate-200">Esito</legend>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-            {CALL_OUTCOMES.map((o) => (
+            {outcomes.map((o) => (
               <button
                 key={o.value}
                 type="button"
@@ -408,6 +466,7 @@ function CallSummaryDialog({
           </div>
         ))}
 
+        {!inbound && (
         <details className="text-sm text-slate-400">
           <summary className="cursor-pointer select-none">Correggi la durata</summary>
           <div className="mt-2 flex items-center gap-2">
@@ -423,6 +482,7 @@ function CallSummaryDialog({
             <span>minuti</span>
           </div>
         </details>
+        )}
 
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
           <button
@@ -430,14 +490,14 @@ function CallSummaryDialog({
             onClick={onClose}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
           >
-            <PhoneOff className="h-4 w-4" /> Non registrare
+            <PhoneOff className="h-4 w-4" /> {inbound ? 'Annulla' : 'Non registrare'}
           </button>
           <button
             type="submit"
             disabled={saving}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
           >
-            {saving ? 'Salvataggio…' : live ? 'Chiamata finita, salva' : 'Salva chiamata'}
+            {saving ? 'Salvataggio…' : live ? 'Chiamata finita, salva' : inbound ? 'Registra chiamata' : 'Salva chiamata'}
           </button>
         </div>
       </form>

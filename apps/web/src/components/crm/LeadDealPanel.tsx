@@ -3,7 +3,7 @@
 import { useLimitedAccess } from '@/components/crm/AccessContext';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Phone, Mail, MessageCircle, FileText, FolderKanban, Check } from 'lucide-react';
+import { Phone, Mail, MessageCircle, FileText, FolderKanban, Check, PhoneIncoming } from 'lucide-react';
 import {
   PIPELINE_STAGES,
   stageOf,
@@ -18,7 +18,7 @@ import {
   type PipelineStageKey,
 } from '@/components/crm/LeadPipeline';
 import { formatCentsToCurrency, parseInputToCents } from '@/lib/money';
-import { CallLink } from '@/components/crm/CallTracker';
+import { CallLink, logIncomingCall } from '@/components/crm/CallTracker';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -183,6 +183,13 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
                 <Phone className="h-4 w-4 text-emerald-400" /> Chiama
               </CallLink>
             )}
+            <button
+              type="button"
+              onClick={() => logIncomingCall({ leadId: lead.id, name: lead.companyName, phone: phone || '' })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800"
+            >
+              <PhoneIncoming className="h-4 w-4 text-emerald-400" /> Chiamata ricevuta
+            </button>
             {waPhone && (
               <a
                 href={`https://wa.me/${waPhone}`}
