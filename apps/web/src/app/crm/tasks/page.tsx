@@ -670,7 +670,7 @@ function TaskRow({
   const blockedLabel = t.blockedByClient ? 'In attesa del cliente' : t.isDependencyBlocked ? 'Aspetta un\'altra attività' : null;
 
   return (
-    <li className="flex items-start gap-3 px-4 py-2.5 hover:bg-slate-900/60">
+    <li className="flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2 px-4 py-2.5 hover:bg-slate-900/60">
       <input
         type="checkbox"
         checked={done}
@@ -679,7 +679,7 @@ function TaskRow({
         className="mt-1 h-4 w-4 shrink-0 accent-emerald-500 cursor-pointer"
       />
 
-      <button type="button" onClick={onOpen} className="flex-1 min-w-0 text-left">
+      <button type="button" onClick={onOpen} className="flex-1 min-w-0 break-words text-left">
         <div className={cn('text-sm font-medium leading-snug', done ? 'line-through text-slate-400' : 'text-white')}>{t.title}</div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5 text-xs text-slate-300">
           {showProject && t.projectTitle && (
@@ -703,9 +703,9 @@ function TaskRow({
         </div>
       </button>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex w-full flex-wrap items-center gap-2 pl-7 sm:w-auto sm:shrink-0 sm:flex-nowrap sm:pl-0">
         {t.priority && t.priority !== 'media' && !done && (
-          <span className={cn('hidden sm:inline px-1.5 py-0.5 rounded text-xs font-semibold', pr?.className)}>{pr?.label}</span>
+          <span className={cn('px-1.5 py-0.5 rounded text-xs font-semibold', pr?.className)}>{pr?.label}</span>
         )}
 
         {t.assignees && t.assignees.length > 0 && (

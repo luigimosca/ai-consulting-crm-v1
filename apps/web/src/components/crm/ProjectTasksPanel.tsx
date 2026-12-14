@@ -330,7 +330,7 @@ export function ProjectTasksPanel({
                   const checklistDone = t.checklist?.filter((c) => c.completed).length || 0;
                   const priority = PRIORITY_STYLES[t.priority || 'media'];
                   return (
-                    <li key={t.id} className="group flex items-start gap-3 px-4 py-2.5 hover:bg-slate-900/60">
+                    <li key={t.id} className="group flex flex-wrap sm:flex-nowrap items-start gap-x-3 gap-y-2 px-4 py-2.5 hover:bg-slate-900/60">
                       <input
                         type="checkbox"
                         checked={done}
@@ -339,7 +339,7 @@ export function ProjectTasksPanel({
                         className="mt-1 h-4 w-4 shrink-0 accent-emerald-500 cursor-pointer"
                       />
 
-                      <button type="button" onClick={() => onEditTask(t)} className="flex-1 min-w-0 text-left">
+                      <button type="button" onClick={() => onEditTask(t)} className="flex-1 min-w-0 break-words text-left">
                         <div className={cn('text-sm font-medium leading-snug', done ? 'line-through text-slate-400' : 'text-white')}>
                           {t.isBlocked && !done && <Lock className="inline h-3.5 w-3.5 mr-1 text-rose-300" aria-label="bloccata" />}
                           {displayTitle(t)}
@@ -356,7 +356,7 @@ export function ProjectTasksPanel({
                         )}
                       </button>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex w-full flex-wrap items-center gap-2 pl-7 sm:w-auto sm:shrink-0 sm:flex-nowrap sm:pl-0">
                         {priority && t.priority && t.priority !== 'media' && !done && (
                           <span className={cn('px-1.5 py-0.5 rounded text-xs font-semibold', priority.className)}>{priority.label}</span>
                         )}
@@ -423,7 +423,7 @@ export function ProjectTasksPanel({
                         <button
                           type="button"
                           onClick={() => onDeleteTask(t.id)}
-                          className="p-1 rounded text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          className="ml-auto sm:ml-0 p-1 rounded text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
                           aria-label="Elimina attività"
                           title="Elimina attività"
                         >
