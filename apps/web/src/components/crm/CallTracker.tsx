@@ -10,6 +10,8 @@
  * Se il telefono non si apre (es. computer senza telefonia), il riepilogo compare subito
  * con un cronometro: si salva a fine chiamata.
  * Le chiamate ricevute si registrano a mano con logIncomingCall (pulsante "Chiamata ricevuta").
+ * Con il telefono Android collegato (lib/phone-sync.ts) le chiamate arrivano da sole:
+ * completePhoneCall apre lo stesso riepilogo per indicarne l'esito.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -24,6 +26,7 @@ const LEFT_PAGE_GRACE_MS = 2500; // tempo per capire se il telefono si è aperto
 
 export const CALL_LOGGED_EVENT = 'crm:call-logged';
 const INCOMING_CALL_EVENT = 'crm:incoming-call';
+const COMPLETE_CALL_EVENT = 'crm:complete-phone-call';
 
 export type PendingCall = {
   leadId?: string | null;
@@ -33,6 +36,8 @@ export type PendingCall = {
   startedAt: number;
   leftAt?: number | null;
   direction?: 'outbound' | 'inbound';
+  /** Chiamata già arrivata dal telefono: si indica solo l'esito */
+  fromPhone?: boolean;
 };
 
 /** Esiti che hanno senso per una chiamata ricevuta (si è sempre risposto). */
@@ -48,7 +53,11 @@ export const CALL_OUTCOMES: Array<{ value: string; label: string; tone: string }
   { value: 'wrong_number', label: 'Numero errato', tone: 'rose' },
 ];
 
-export const callOutcomeLabel = (v: string) => CALL_OUTCOMES.find((o) => o.value === v)?.label || v;
+export const callOutcomeLabel = (v: string, direction?: string) => {
+  if (v === 'pending') return 'Esito da indicare';
+  if (v === 'no_answer' && direction === 'inbound') return 'Persa';
+  return CALL_OUTCOMES.find((o) => o.value === v)?.label || v;
+};
 
 const SUGGESTED_STEP: Record<string, { action: string; days: number | null }> = {
   answered_interested: { action: 'Inviare preventivo', days: 3 },
@@ -91,6 +100,19 @@ export function startCall(call: Omit<PendingCall, 'startedAt' | 'leftAt'>) {
 /** Apre il riepilogo per registrare una chiamata ricevuta. */
 export function logIncomingCall(call: { leadId?: string | null; companyId?: string | null; name: string; phone: string }) {
   window.dispatchEvent(new CustomEvent(INCOMING_CALL_EVENT, { detail: call }));
+}
+
+/** Apre il riepilogo per dare l'esito a una chiamata arrivata in automatico dal telefono. */
+export function completePhoneCall(call: {
+  leadId?: string | null;
+  companyId?: string | null;
+  name: string;
+  phone: string | null;
+  direction: 'outbound' | 'inbound';
+  calledAt: string;
+  durationSeconds: number;
+}) {
+  window.dispatchEvent(new CustomEvent(COMPLETE_CALL_EVENT, { detail: call }));
 }
 
 /** Link "Chiama" che apre il telefono e poi chiede com'è andata. */
@@ -189,8 +211,25 @@ export function CallLogHost() {
       setFrozenSeconds(0);
     };
     window.addEventListener(INCOMING_CALL_EVENT, onIncoming);
+    const onComplete = (e: Event) => {
+      const d = (e as CustomEvent).detail || {};
+      setCall({
+        leadId: d.leadId,
+        companyId: d.companyId,
+        name: d.name,
+        phone: String(d.phone || '').replace(/\s+/g, ''),
+        startedAt: new Date(d.calledAt).getTime(),
+        leftAt: null,
+        direction: d.direction,
+        fromPhone: true,
+      });
+      setLive(false);
+      setFrozenSeconds(Number(d.durationSeconds) || 0);
+    };
+    window.addEventListener(COMPLETE_CALL_EVENT, onComplete);
     return () => {
       window.removeEventListener(INCOMING_CALL_EVENT, onIncoming);
+      window.removeEventListener(COMPLETE_CALL_EVENT, onComplete);
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('blur', onHide);
       document.removeEventListener('visibilitychange', checkReturn);
@@ -210,7 +249,7 @@ export function CallLogHost() {
 
   const close = () => {
     // Una chiamata ricevuta non tocca l'eventuale chiamata in uscita in sospeso
-    if (call?.direction !== 'inbound') writePending(null);
+    if (call?.direction !== 'inbound' && !call?.fromPhone) writePending(null);
     setCall(null);
     setLive(false);
   };
@@ -331,7 +370,11 @@ function CallSummaryDialog({
               <PhoneIncoming className="h-4 w-4 text-emerald-400" />
               {call.phone && <span className="font-mono">{call.phone}</span>}
               {call.phone && <span className="text-slate-500">·</span>}
-              <span>adesso</span>
+              <span>
+                {call.fromPhone
+                  ? new Date(call.startedAt).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+                  : 'adesso'}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-sm">
               <label htmlFor="call-minutes" className="text-slate-200">
@@ -343,7 +386,7 @@ function CallSummaryDialog({
                 inputMode="decimal"
                 value={minutes}
                 onChange={(e) => setMinutes(e.target.value)}
-                placeholder="es. 5"
+                placeholder={call.fromPhone && seconds ? String(Math.max(1, Math.round(seconds / 60))) : 'es. 5'}
                 className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-100 placeholder:text-slate-500"
               />
               <span className="text-slate-400">minuti (facoltativo)</span>
@@ -490,7 +533,13 @@ function CallSummaryDialog({
             onClick={onClose}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
           >
-            <PhoneOff className="h-4 w-4" /> {inbound ? 'Annulla' : 'Non registrare'}
+            {call.fromPhone ? (
+              'Più tardi'
+            ) : (
+              <>
+                <PhoneOff className="h-4 w-4" /> {inbound ? 'Annulla' : 'Non registrare'}
+              </>
+            )}
           </button>
           <button
             type="submit"

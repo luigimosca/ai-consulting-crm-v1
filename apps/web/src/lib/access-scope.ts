@@ -201,6 +201,7 @@ const RULES: Rule[] = [
   { methods: ['GET'], re: /^\/api\/activities\/calendar$/ },
   { methods: ['GET', 'POST'], re: /^\/api\/activities\/calendar\/sync-token$/ },
   { methods: ['GET', 'DELETE'], re: /^\/api\/integrations\/google-calendar$/ },
+  { methods: ['GET', 'POST', 'DELETE'], re: /^\/api\/integrations\/phone-sync$/ },
   { methods: ['GET'], re: /^\/api\/users$/ },
   { methods: ['GET'], re: /^\/api\/process-templates$/ },
 ];

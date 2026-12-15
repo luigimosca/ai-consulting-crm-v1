@@ -1339,6 +1339,11 @@ export function initDatabase() {
     'CREATE INDEX IF NOT EXISTS companies_provider_place_id_idx ON companies(provider_place_id)',
     'ALTER TABLE users ADD COLUMN calendar_sync_token TEXT',
     'CREATE UNIQUE INDEX IF NOT EXISTS users_calendar_sync_token_idx ON users(calendar_sync_token) WHERE calendar_sync_token IS NOT NULL',
+    'ALTER TABLE users ADD COLUMN phone_sync_token_hash TEXT',
+    'CREATE UNIQUE INDEX IF NOT EXISTS users_phone_sync_token_hash_idx ON users(phone_sync_token_hash) WHERE phone_sync_token_hash IS NOT NULL',
+    "ALTER TABLE crm_calls ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'",
+    'CREATE TABLE IF NOT EXISTS phone_call_events (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), number_digits TEXT, direction TEXT NOT NULL, started_at TEXT NOT NULL)',
+    'CREATE INDEX IF NOT EXISTS phone_call_events_user_idx ON phone_call_events(user_id)',
   ];
   for (const m of migrations) {
     try {

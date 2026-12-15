@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { CALL_LOGGED_EVENT, callOutcomeLabel } from '@/components/crm/CallTracker';
+import { CALL_LOGGED_EVENT, callOutcomeLabel, completePhoneCall } from '@/components/crm/CallTracker';
 import {
   Phone,
   PhoneCall,
@@ -326,8 +326,14 @@ export function LeadActivitiesTab({
                         <span className="font-semibold text-white text-sm">
                           Chiamata {item.direction === 'inbound' ? 'Entrante' : 'Uscente'}
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-emerald-500/20">
-                          {callOutcomeLabel(item.callOutcome)}
+                        <span
+                          className={
+                            item.callOutcome === 'pending'
+                              ? 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30'
+                              : 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-emerald-400 border border-emerald-500/20'
+                          }
+                        >
+                          {callOutcomeLabel(item.callOutcome, item.direction)}
                         </span>
                         {item.durationSeconds > 0 && (
                           <span className="text-[11px] text-slate-400 font-mono">
@@ -336,6 +342,28 @@ export function LeadActivitiesTab({
                         )}
                       </div>
                       {item.notes && <p className="text-xs text-slate-300 mt-1">{item.notes}</p>}
+                      {item.source === 'phone' && (
+                        <span className="text-[11px] text-slate-500 block mt-1">Registrata dal telefono</span>
+                      )}
+                      {item.callOutcome === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            completePhoneCall({
+                              leadId: item.leadId,
+                              companyId: item.companyId,
+                              name: targetName || 'questo contatto',
+                              phone: item.phoneNumber,
+                              direction: item.direction,
+                              calledAt: item.calledAt,
+                              durationSeconds: item.durationSeconds,
+                            })
+                          }
+                          className="mt-2 inline-flex items-center rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200 hover:bg-amber-500/20"
+                        >
+                          Indica l&apos;esito
+                        </button>
+                      )}
                       {item.caller?.name && (
                         <span className="text-[11px] text-slate-500 block mt-1">
                           Operatore: {item.caller.name}

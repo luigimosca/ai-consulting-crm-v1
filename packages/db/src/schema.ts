@@ -13,6 +13,8 @@ export const users = sqliteTable('users', {
   calendarSyncToken: text('calendar_sync_token').unique(),
   // 1 = vede solo le schede e i progetti a cui è assegnato (niente importi)
   limitedAccess: integer('limited_access', { mode: 'boolean' }).notNull().default(false),
+  // Impronta (SHA-256) del codice personale con cui il telefono invia le chiamate al CRM
+  phoneSyncTokenHash: text('phone_sync_token_hash'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at'),
 });
@@ -1403,10 +1405,14 @@ export const crmCalls = sqliteTable(
         'voicemail',
         'wrong_number',
         'callback_requested',
+        'pending',
       ],
     }).notNull(),
     durationSeconds: integer('duration_seconds').notNull().default(0),
     notes: text('notes'),
+    // manual = registrata a mano nel CRM; phone = arrivata in automatico dal telefono;
+    // both = le due cose unite in una sola chiamata (non si abbina più a nient'altro)
+    source: text('source', { enum: ['manual', 'phone', 'both'] }).notNull().default('manual'),
     calledAt: text('called_at').notNull(),
     createdAt: text('created_at').notNull(),
   },
@@ -2079,3 +2085,18 @@ export type NewLocalSeoWebsite = typeof localSeoWebsites.$inferInsert;
 export type LocalSeoArticle = typeof localSeoArticles.$inferSelect;
 export type NewLocalSeoArticle = typeof localSeoArticles.$inferInsert;
 
+
+/** Inizio di una chiamata segnalato dal telefono, in attesa della fine (per calcolare la durata). */
+export const phoneCallEvents = sqliteTable(
+  'phone_call_events',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id),
+    numberDigits: text('number_digits'),
+    direction: text('direction', { enum: ['outbound', 'inbound'] }).notNull(),
+    startedAt: text('started_at').notNull(),
+  },
+  (table) => ({
+    userIdx: index('phone_call_events_user_idx').on(table.userId),
+  })
+);

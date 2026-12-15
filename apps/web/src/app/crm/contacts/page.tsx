@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { BookUser, CheckCircle2, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, Search, Sparkles, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CallLink, CALL_LOGGED_EVENT, logIncomingCall } from '@/components/crm/CallTracker';
+import { CallsToComplete, PhoneSyncButton } from '@/components/crm/PhoneSync';
 
 type Kind = 'prospect' | 'partner' | 'cliente';
 type Filter = 'tutti' | Kind | 'senza_telefono';
@@ -202,15 +203,20 @@ export default function RubricaPage() {
           </span>
         )}
         {!picking && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <PhoneSyncButton />
           <button
             type="button"
             onClick={startPicking}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
           >
             <PhoneIncoming className="h-4 w-4" /> Chiamata ricevuta
           </button>
+          </div>
         )}
       </div>
+
+      {!picking && <CallsToComplete />}
 
       {notice && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-4 py-2.5 text-sm text-emerald-100">

@@ -40,7 +40,9 @@ export type CallOutcome =
   | 'busy'
   | 'voicemail'
   | 'wrong_number'
-  | 'callback_requested';
+  | 'callback_requested'
+  /** Arrivata dal telefono: l'esito va ancora indicato */
+  | 'pending';
 
 export type AppointmentType =
   | 'discovery_call'
@@ -77,6 +79,8 @@ export interface LogCallInput {
   durationSeconds?: number;
   notes?: string | null;
   calledAt?: string;
+  /** phone = inviata in automatico dal telefono (vedi lib/phone-sync.ts) */
+  source?: 'manual' | 'phone' | 'both';
   // Option to schedule a callback simultaneously
   scheduleCallback?: {
     scheduledAt: string;
@@ -171,6 +175,34 @@ export interface UpdateReminderInput {
 // Call Logging Operations
 // ============================================================================
 
+/** Finestra entro cui una chiamata dal telefono e una registrata a mano sono la stessa. */
+const TWIN_WINDOW_MS = 30 * 60 * 1000;
+
+/** Chiamata arrivata dal telefono, ancora senza esito, per la stessa scheda, persona e direzione, a ridosso. */
+function findPhoneTwin(call: CrmCall): CrmCall | undefined {
+  if (!call.leadId && !call.companyId) return undefined;
+  const at = new Date(call.calledAt).getTime();
+  if (isNaN(at)) return undefined;
+  const target = call.leadId ? eq(crmCalls.leadId, call.leadId) : eq(crmCalls.companyId, call.companyId!);
+  const rows = db
+    .select()
+    .from(crmCalls)
+    .where(
+      and(
+        target,
+        eq(crmCalls.callerUserId, call.callerUserId),
+        eq(crmCalls.direction, call.direction),
+        eq(crmCalls.source, 'phone'),
+        eq(crmCalls.callOutcome, 'pending'),
+        gte(crmCalls.calledAt, new Date(at - TWIN_WINDOW_MS).toISOString()),
+        lte(crmCalls.calledAt, new Date(at + TWIN_WINDOW_MS).toISOString())
+      )
+    )
+    .orderBy(desc(crmCalls.calledAt))
+    .all();
+  return rows[0];
+}
+
 export async function logCall(
   input: LogCallInput,
   user: UserSessionPayload
@@ -179,7 +211,7 @@ export async function logCall(
   const now = new Date().toISOString();
   const calledAt = input.calledAt || now;
 
-  const newCall = {
+  let newCall: CrmCall = {
     id: callId,
     leadId: input.leadId || null,
     companyId: input.companyId || null,
@@ -189,11 +221,27 @@ export async function logCall(
     callOutcome: input.callOutcome,
     durationSeconds: input.durationSeconds || 0,
     notes: input.notes || null,
+    source: input.source || 'manual',
     calledAt,
     createdAt: now,
   };
 
-  db.insert(crmCalls).values(newCall).run();
+  // Stessa chiamata già arrivata in automatico dal telefono: la completiamo invece di
+  // crearne una seconda (l'esito scelto a mano vale più di "da indicare").
+  const twin = newCall.source === 'manual' ? findPhoneTwin(newCall) : undefined;
+  if (twin) {
+    const merged = {
+      callOutcome: newCall.callOutcome,
+      notes: newCall.notes ?? twin.notes,
+      durationSeconds: newCall.durationSeconds || twin.durationSeconds,
+      phoneNumber: newCall.phoneNumber || twin.phoneNumber,
+      source: 'both' as const,
+    };
+    db.update(crmCalls).set(merged).where(eq(crmCalls.id, twin.id)).run();
+    newCall = { ...twin, ...merged };
+  } else {
+    db.insert(crmCalls).values(newCall).run();
+  }
 
   // La chiamata conta come contatto: aggiorna il prospect (e lo porta in "Contattato" se era nuovo)
   if (newCall.leadId) {
@@ -214,7 +262,7 @@ export async function logCall(
 
   await logActivity({
     entityType: 'crm_call',
-    entityId: callId,
+    entityId: newCall.id,
     action: 'call_logged',
     performedBy: user.userId,
     details: {
@@ -234,7 +282,7 @@ export async function logCall(
       id: cbId,
       leadId: input.leadId || null,
       companyId: input.companyId || null,
-      callId,
+      callId: newCall.id,
       assignedUserId: input.scheduleCallback.assignedUserId || user.userId,
       scheduledAt: input.scheduleCallback.scheduledAt,
       status: 'pending' as CallbackStatus,
@@ -257,7 +305,7 @@ export async function logCall(
       details: {
         scheduledAt: input.scheduleCallback.scheduledAt,
         reason: input.scheduleCallback.reason,
-        callId,
+        callId: newCall.id,
       },
     });
   }
