@@ -16,7 +16,9 @@ import {
   ChevronRight,
   FileText,
   FolderKanban,
+  Link2,
   ListChecks,
+  MapPin,
   Loader2,
   Phone,
   Plus,
@@ -29,6 +31,7 @@ import { addDays, nextMonday, romeToday } from '@/components/crm/LeadPipeline';
 import { CallLink, CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 import { CallsToComplete } from '@/components/crm/PhoneSync';
 import { ContactPicker, type PickedContact } from '@/components/crm/ContactPicker';
+import { GoogleLinkBox } from '@/components/crm/GoogleLinkBox';
 
 /** Collega un contatto a una cosa da fare già salvata (passato alle righe senza ripeterlo ovunque). */
 const LinkContext = React.createContext<(t: Todo, c: PickedContact) => Promise<void>>(async () => {});
@@ -53,14 +56,6 @@ interface Todo {
   ownerName: string | null;
 }
 
-interface Appointment {
-  id: string;
-  title: string;
-  scheduledStartTime: string;
-  meetingUrl?: string | null;
-  leadCompanyName?: string | null;
-  companyName?: string | null;
-}
 
 type ContactOption = PickedContact;
 const KIND: Record<Kind, { label: string; cls: string }> = {
@@ -139,7 +134,7 @@ export function TodayView() {
   const [today, setToday] = useState(romeToday());
   const [items, setItems] = useState<Todo[]>([]);
   const [tasksWithoutDate, setTasksWithoutDate] = useState(0);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [meetingsToday, setMeetingsToday] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; href?: string } | null>(null);
@@ -150,16 +145,11 @@ export function TodayView() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const [r1, r2] = await Promise.all([
-          fetch(`/api/todos?${team ? 'team=1&' : ''}t=${Date.now()}`, { cache: 'no-store' }),
-          fetch(`/api/activities/dashboard?${team ? 'scope=all&' : ''}t=${Date.now()}`, { cache: 'no-store' }),
-        ]);
+        const r1 = await fetch(`/api/todos?${team ? 'team=1&' : ''}t=${Date.now()}`, { cache: 'no-store' });
         const d1 = await r1.json().catch(() => ({}));
         if (!r1.ok) throw new Error(d1.error || 'Impossibile caricare le cose da fare');
         setItems(d1.items || []);
         setTasksWithoutDate(d1.tasksWithoutDate || 0);
-        const d2 = r2.ok ? await r2.json().catch(() => ({})) : {};
-        setAppointments(d2.appointmentsToday || []);
         setToday(romeToday());
         setError(null);
       } catch (e: any) {
@@ -174,6 +164,18 @@ export function TodayView() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Dal "+" in alto: porta subito su "Cosa devi fare?"
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('nuovo') !== 'cosa') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    window.setTimeout(() => {
+      const el = document.getElementById('cosa-fare') as HTMLInputElement | null;
+      el?.scrollIntoView({ block: 'center' });
+      el?.focus();
+    }, 50);
+  }, []);
 
   useEffect(() => {
     fetch('/api/auth/me')
@@ -295,7 +297,7 @@ export function TodayView() {
       {!loading && (
         <div className="grid grid-cols-3 gap-2">
           <SummaryTile label="In ritardo" value={groups.late.length} tone={groups.late.length ? 'rose' : 'slate'} />
-          <SummaryTile label="Oggi" value={groups.now.length + appointments.length} tone={groups.now.length ? 'amber' : 'slate'} />
+          <SummaryTile label="Oggi" value={groups.now.length + meetingsToday} tone={groups.now.length ? 'amber' : 'slate'} />
           <SummaryTile label="Prossimi 7 giorni" value={weekCount} tone="slate" />
         </div>
       )}
@@ -328,31 +330,7 @@ export function TodayView() {
 
       <CallsToComplete />
 
-      {appointments.length > 0 && (
-        <section aria-label="Appuntamenti di oggi" className="rounded-xl border border-slate-800 bg-slate-900 p-3">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
-            <CalendarClock className="h-4 w-4 text-amber-300" /> Appuntamenti di oggi
-          </h2>
-          <ul className="space-y-1.5">
-            {appointments.map((a) => (
-              <li key={a.id} className="flex items-center gap-3 text-sm">
-                <span className="w-12 shrink-0 font-semibold tabular-nums text-amber-200">
-                  {new Date(a.scheduledStartTime).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' })}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-slate-100">
-                  {a.title}
-                  {(a.leadCompanyName || a.companyName) && <span className="text-slate-400"> · {a.leadCompanyName || a.companyName}</span>}
-                </span>
-                {a.meetingUrl && (
-                  <a href={a.meetingUrl} target="_blank" rel="noreferrer" className="shrink-0 text-blue-300 hover:text-white" aria-label="Apri la videochiamata">
-                    <Video className="h-4 w-4" />
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <UpcomingMeetings team={team} today={today} onTodayCount={setMeetingsToday} />
 
       {loading ? (
         <div className="flex items-center gap-2 py-12 text-slate-300">
@@ -681,6 +659,7 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: (text: string) =
     <form onSubmit={save} className="rounded-xl border border-slate-800 bg-slate-900 p-3">
       <div className="flex gap-2">
         <input
+          id="cosa-fare"
           ref={inputRef}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -750,5 +729,185 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: (text: string) =
         </div>
       )}
     </form>
+  );
+}
+
+interface Meeting {
+  id: string;
+  eventType: 'appointment' | 'google' | 'callback' | 'call';
+  title: string;
+  startTime: string;
+  endTime: string;
+  status: string;
+  allDay?: boolean;
+  meetingUrl?: string | null;
+  location?: string | null;
+  targetName?: string;
+  leadId?: string | null;
+  companyId?: string | null;
+}
+
+const timeFmt = (iso: string) => new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
+const romeDay = (iso: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome' }).format(new Date(iso));
+
+/** "Preparati per le prossime riunioni": oggi e domani, appuntamenti del CRM ed eventi di Google Calendar. */
+function UpcomingMeetings({ team, today, onTodayCount }: { team: boolean; today: string; onTodayCount: (n: number) => void }) {
+  const [me, setMe] = useState<string | null>(null);
+  const [meetings, setMeetings] = useState<Meeting[] | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [linking, setLinking] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/auth/me')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setMe(d?.user?.userId || ''))
+      .catch(() => setMe(''));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (me === null) return;
+    const start = new Date(`${today}T00:00:00`);
+    const end = new Date(`${addDays(today, 2)}T00:00:00`);
+    const q = new URLSearchParams({ startDate: start.toISOString(), endDate: end.toISOString() });
+    if (!team && me) q.set('userId', me);
+    try {
+      const res = await fetch(`/api/activities/calendar?${q.toString()}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      const list: Meeting[] = (data.events || []).filter(
+        (e: Meeting) => (e.eventType === 'appointment' || e.eventType === 'google') && e.status !== 'cancelled'
+      );
+      setMeetings(list);
+      setGoogleError(data.google?.error || null);
+      onTodayCount(list.filter((m) => romeDay(m.startTime) === today).length);
+    } catch {
+      setMeetings([]);
+    }
+  }, [me, team, today, onTodayCount]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const days = useMemo(() => {
+    const tomorrow = addDays(today, 1);
+    const list = meetings || [];
+    return [
+      { label: 'Oggi', items: list.filter((m) => romeDay(m.startTime) === today) },
+      { label: 'Domani', items: list.filter((m) => romeDay(m.startTime) === tomorrow) },
+    ];
+  }, [meetings, today]);
+
+  const total = (meetings || []).length;
+
+  return (
+    <section aria-label="Prossime riunioni" className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-white">
+          <CalendarClock className="h-5 w-5 text-amber-300" /> Prossime riunioni
+        </h2>
+        <Link href="/crm/calendar" className="text-xs font-medium text-blue-300 hover:text-white">
+          Calendario
+        </Link>
+      </div>
+      {meetings === null ? (
+        <p className="flex items-center gap-2 text-sm text-slate-400">
+          <Loader2 className="h-4 w-4 animate-spin" /> Carico le riunioni…
+        </p>
+      ) : total === 0 ? (
+        <div className="py-3 text-center">
+          <p className="text-sm font-medium text-slate-200">Nessuna riunione oggi e domani</p>
+          <Link
+            href="/crm/calendar?nuovo=appuntamento"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-slate-600 px-3.5 py-2 text-sm text-slate-100 hover:border-slate-400"
+          >
+            <Plus className="h-4 w-4" /> Fissa un appuntamento
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {days
+            .filter((d) => d.items.length > 0)
+            .map((d) => (
+              <div key={d.label}>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">{d.label}</p>
+                <ul className="space-y-2">
+                  {d.items.map((m) => {
+                    const href = m.leadId ? `/crm/leads/${m.leadId}` : m.companyId ? `/crm/companies/${m.companyId}` : null;
+                    const past = new Date(m.endTime).getTime() < Date.now();
+                    return (
+                      <li key={m.id} className={cn('rounded-xl border border-slate-800 bg-slate-950/50 p-3', past && 'opacity-60')}>
+                        <div className="flex items-start gap-3">
+                          <span className="w-12 shrink-0 pt-0.5 text-sm font-semibold tabular-nums text-amber-200">
+                            {m.allDay ? 'Tutto il giorno' : timeFmt(m.startTime)}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-white">{m.title}</p>
+                            <p className="truncate text-xs text-slate-400">
+                              {m.targetName ? m.targetName : m.eventType === 'google' ? 'Da Google Calendar · non collegata a una scheda' : 'Senza scheda'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-2 flex flex-wrap gap-2 pl-[3.75rem]">
+                          {m.meetingUrl && !past && (
+                            <a
+                              href={m.meetingUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500"
+                            >
+                              <Video className="h-3.5 w-3.5" /> Partecipa
+                            </a>
+                          )}
+                          {href && (
+                            <Link
+                              href={href}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:border-slate-500"
+                            >
+                              Apri la scheda <ChevronRight className="h-3.5 w-3.5" />
+                            </Link>
+                          )}
+                          {m.location && (
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.location)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:border-slate-500"
+                            >
+                              <MapPin className="h-3.5 w-3.5" /> Mappa
+                            </a>
+                          )}
+                          {m.eventType === 'google' && linking !== m.id && (
+                            <button
+                              type="button"
+                              onClick={() => setLinking(m.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-700/60 px-2.5 py-1.5 text-xs font-medium text-blue-200 hover:border-blue-500"
+                            >
+                              <Link2 className="h-3.5 w-3.5" /> Collega a una scheda
+                            </button>
+                          )}
+                        </div>
+                        {m.eventType === 'google' && linking === m.id && (
+                          <div className="mt-2">
+                            <GoogleLinkBox
+                              googleEventId={m.id}
+                              startOpen
+                              onCancel={() => setLinking(null)}
+                              onLinked={() => {
+                                setLinking(null);
+                                load();
+                              }}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+        </div>
+      )}
+      {googleError && <p className="mt-2 text-xs text-rose-300">Google Calendar non raggiungibile: {googleError}</p>}
+    </section>
   );
 }

@@ -27,6 +27,11 @@ import {
   Share2,
   BookUser,
   Target,
+  Plus,
+  UserPlus,
+  ListPlus,
+  CalendarPlus,
+  PhoneCall,
 } from 'lucide-react';
 import { cn, APP_VERSION } from '@/lib/utils';
 
@@ -34,6 +39,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
   const pathname = usePathname();
   const router = useRouter();
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
 
   const mainNav = [
     {
@@ -42,6 +48,20 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       icon: LayoutDashboard,
       active: pathname === '/crm',
     },
+    {
+      label: 'Cerca',
+      href: '/crm/cerca',
+      icon: Search,
+      active: pathname.startsWith('/crm/cerca'),
+    },
+  ];
+
+  // Il "+" in alto: crea al volo, da qualsiasi pagina
+  const plusItems = [
+    { label: 'Cosa devi fare', hint: 'Promemoria con data e persona', href: '/crm?nuovo=cosa', icon: ListPlus },
+    { label: 'Nuovo contatto', hint: 'Nome e numero', href: '/crm/contacts?nuovo=contatto', icon: UserPlus },
+    { label: 'Appuntamento', hint: 'Anche con Google Meet', href: '/crm/calendar?nuovo=appuntamento', icon: CalendarPlus },
+    { label: 'Registra chiamata', hint: 'Esito di una telefonata', href: '/crm/calendar?nuovo=chiamata', icon: PhoneCall },
   ];
 
   const anagraficheNav = [
@@ -176,6 +196,13 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       icon: Calendar,
       active: pathname.startsWith('/crm/calendar'),
     },
+    {
+      // Il resto del menu si apre con le tre righe in alto a sinistra
+      label: 'Cerca',
+      href: '/crm/cerca',
+      icon: Search,
+      active: pathname.startsWith('/crm/cerca'),
+    },
   ];
 
   // Accesso limitato: solo le sezioni che lavorano sulle schede e sui progetti assegnati
@@ -219,6 +246,42 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
         </Link>
 
         <div className="flex items-center gap-2">
+          {!limited && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPlusOpen((v) => !v)}
+                aria-expanded={plusOpen}
+                aria-haspopup="menu"
+                aria-label="Crea nuovo"
+                className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-500"
+              >
+                <Plus className="h-5 w-5" />
+              </button>
+              {plusOpen && (
+                <>
+                  <button type="button" aria-label="Chiudi menu" className="fixed inset-0 z-40 cursor-default" onClick={() => setPlusOpen(false)} />
+                  <div role="menu" className="absolute right-0 z-50 mt-2 w-64 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+                    {plusItems.map(({ label, hint, href, icon: Icon }, i) => (
+                      <Link
+                        key={href}
+                        href={href}
+                        role="menuitem"
+                        onClick={() => setPlusOpen(false)}
+                        className={cn('flex items-start gap-3 px-4 py-3 hover:bg-slate-800', i > 0 && 'border-t border-slate-800')}
+                      >
+                        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                        <span>
+                          <span className="block text-sm font-medium text-slate-100">{label}</span>
+                          <span className="block text-xs text-slate-400">{hint}</span>
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <div className="h-7 w-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-[10px] text-blue-400">
             {user?.name ? user.name.slice(0, 2).toUpperCase() : 'AG'}
           </div>
@@ -445,14 +508,16 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => setIsMobileDrawerOpen(true)}
-          className="flex flex-col items-center gap-0.5 py-1 px-2 rounded-lg text-[10px] font-medium text-slate-400 hover:text-slate-200"
-        >
-          <Menu className="h-4 w-4 text-slate-400" />
-          <span>Altro</span>
-        </button>
+        {limited && (
+          <button
+            type="button"
+            onClick={() => setIsMobileDrawerOpen(true)}
+            className="flex flex-col items-center gap-0.5 py-1 px-2 rounded-lg text-[10px] font-medium text-slate-400 hover:text-slate-200"
+          >
+            <Menu className="h-4 w-4 text-slate-400" />
+            <span>Altro</span>
+          </button>
+        )}
       </nav>
 
       {/* 4. DESKTOP PERMANENT SIDEBAR (hidden md:flex) */}

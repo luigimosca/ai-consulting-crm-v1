@@ -908,6 +908,7 @@ export async function getCalendarEvents(params: {
       status: a.status,
       locationType: a.locationType,
       meetingUrl: a.meetingUrl,
+      location: a.meetingAddress || null,
       targetName: a.leadCompanyName || a.companyName || undefined,
       leadId: a.leadId,
       companyId: a.companyId,

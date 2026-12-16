@@ -193,6 +193,11 @@ export default function RubricaPage() {
     window.addEventListener(CALL_LOGGED_EVENT, onLogged);
     // Ritorno dal collegamento con Google: riapre il pannello
     if (new URLSearchParams(window.location.search).has('googleContacts')) setGoogleOpen(true);
+    // Dal "+" in alto: apre subito "Nuovo contatto"
+    if (new URLSearchParams(window.location.search).get('nuovo') === 'contatto') {
+      setQuickAdd({ phone: '' });
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
   }, [load]);
 
