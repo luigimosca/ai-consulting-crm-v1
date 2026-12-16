@@ -170,6 +170,8 @@ export async function PATCH(
     if (body.priority !== undefined) updates.priority = body.priority;
     if (body.plannedStartDate !== undefined) updates.plannedStartDate = body.plannedStartDate || null;
     if (body.plannedEndDate !== undefined) updates.plannedEndDate = body.plannedEndDate || null;
+    if (body.leadId !== undefined) updates.leadId = typeof body.leadId === 'string' && body.leadId ? body.leadId : null;
+    if (body.companyId !== undefined) updates.companyId = typeof body.companyId === 'string' && body.companyId ? body.companyId : null;
     if (body.actualStartDate !== undefined) updates.actualStartDate = body.actualStartDate || null;
     if (body.actualEndDate !== undefined) updates.actualEndDate = body.actualEndDate || null;
     if (body.estimatedHours !== undefined) updates.estimatedHours = Number(body.estimatedHours) || 0;

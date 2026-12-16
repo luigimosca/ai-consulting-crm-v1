@@ -20,6 +20,8 @@ export interface TodoItem {
   title: string;
   /** Contatto, cliente o progetto a cui si riferisce. */
   who: string | null;
+  /** Per i compiti collegati a una persona: il progetto a cui appartengono. */
+  project?: string | null;
   href: string | null;
   phone: string | null;
   leadId: string | null;
@@ -145,6 +147,15 @@ export function listTodos(opts: { userId: string; team?: boolean }): { items: To
     .leftJoin(projects, eq(tasks.projectId, projects.id))
     .where(ne(tasks.status, 'completato'))
     .all();
+  // Persone collegate ai compiti
+  const taskLeadIds = [...new Set(openTasks.map((r) => r.t.leadId).filter((x): x is string => !!x))];
+  const taskCompanyIds = [...new Set(openTasks.map((r) => r.t.companyId).filter((x): x is string => !!x))];
+  const taskLeads = new Map(
+    (taskLeadIds.length ? db.select({ id: leads.id, name: leads.companyName, contact: leads.contactName, phone: leads.phone }).from(leads).where(inArray(leads.id, taskLeadIds)).all() : []).map((l) => [l.id, l])
+  );
+  const taskCompanies = new Map(
+    (taskCompanyIds.length ? db.select({ id: companies.id, name: companies.name, phone: companies.phone }).from(companies).where(inArray(companies.id, taskCompanyIds)).all() : []).map((c) => [c.id, c])
+  );
   const assignments = db.select({ taskId: taskAssignments.taskId, userId: taskAssignments.userId }).from(taskAssignments).all();
   const assignees = new Map<string, string[]>();
   for (const a of assignments) assignees.set(a.taskId, [...(assignees.get(a.taskId) || []), a.userId]);
@@ -164,11 +175,21 @@ export function listTodos(opts: { userId: string; team?: boolean }): { items: To
       kind: 'task',
       id: r.t.id,
       title: r.t.title,
-      who: r.projectName || null,
-      href: `/crm/projects/${r.t.projectId}`,
-      phone: null,
-      leadId: null,
-      companyId: null,
+      ...(() => {
+        const l = r.t.leadId ? taskLeads.get(r.t.leadId) : undefined;
+        const c = !l && r.t.companyId ? taskCompanies.get(r.t.companyId) : undefined;
+        if (l)
+          return {
+            who: l.contact && l.contact !== l.name ? `${l.name} · ${l.contact}` : l.name,
+            href: `/crm/leads/${l.id}`,
+            phone: l.phone || null,
+            leadId: l.id,
+            companyId: null,
+            project: r.projectName || null,
+          };
+        if (c) return { who: c.name, href: `/crm/companies/${c.id}`, phone: c.phone || null, leadId: null, companyId: c.id, project: r.projectName || null };
+        return { who: r.projectName || null, href: `/crm/projects/${r.t.projectId}`, phone: null, leadId: null, companyId: null, project: null };
+      })(),
       dueDate: due.date,
       dueTime: null,
       dueRaw: r.t.plannedEndDate,

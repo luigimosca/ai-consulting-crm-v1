@@ -581,6 +581,9 @@ export const tasks = sqliteTable(
     actualHours: real('actual_hours').default(0),
     progressPercent: integer('progress_percent').notNull().default(0),
     checklistJson: text('checklist_json').default('[]'), // array di { id, text, completed }
+    // Persona a cui si riferisce il compito (es. "Chiamare Vincenzo"): facoltativa
+    leadId: text('lead_id'),
+    companyId: text('company_id'),
     sortOrder: integer('sort_order').notNull().default(0),
     createdBy: text('created_by').notNull().references(() => users.id),
     createdAt: text('created_at').notNull(),

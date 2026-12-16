@@ -1346,6 +1346,8 @@ export function initDatabase() {
     'CREATE INDEX IF NOT EXISTS phone_call_events_user_idx ON phone_call_events(user_id)',
     'ALTER TABLE users ADD COLUMN phone_sync_last_at TEXT',
     'ALTER TABLE users ADD COLUMN phone_sync_last_info TEXT',
+    'ALTER TABLE tasks ADD COLUMN lead_id TEXT',
+    'ALTER TABLE tasks ADD COLUMN company_id TEXT',
   ];
   for (const m of migrations) {
     try {

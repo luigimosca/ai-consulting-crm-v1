@@ -41,6 +41,7 @@ interface Todo {
   id: string;
   title: string;
   who: string | null;
+  project?: string | null;
   href: string | null;
   phone: string | null;
   leadId: string | null;
@@ -218,7 +219,9 @@ export function TodayView() {
   const move = (t: Todo, date: string) => act(t, () => moveTodo(t, date), `Spostato a ${dayLabel(date, today).toLowerCase()}: ${t.title}`);
   const linkContact = async (t: Todo, c: PickedContact) => {
     try {
-      await send(`/api/activities/reminders/${t.id}`, 'PATCH', { leadId: c.leadId, companyId: c.leadId ? null : c.companyId, category: 'followup' });
+      const target = { leadId: c.leadId, companyId: c.leadId ? null : c.companyId };
+      if (t.kind === 'task') await send(`/api/tasks/${t.id}`, 'PATCH', target);
+      else await send(`/api/activities/reminders/${t.id}`, 'PATCH', { ...target, category: 'followup' });
       setToast({ text: `Collegato a ${c.name}: ${t.title}` });
       load(true);
     } catch (e: any) {
@@ -488,7 +491,7 @@ function TodoRow({
   const [menu, setMenu] = useState(false);
   const [linking, setLinking] = useState(false);
   const link = React.useContext(LinkContext);
-  const canLink = t.kind === 'reminder' && !t.leadId && !t.companyId;
+  const canLink = (t.kind === 'reminder' || t.kind === 'task') && !t.leadId && !t.companyId;
   const late = t.dueDate && t.dueDate < today ? daysLate(t.dueDate, today) : 0;
   const options = [
     { label: 'Domani', date: addDays(today, 1) },
@@ -522,6 +525,7 @@ function TodoRow({
             ) : (
               <span className="truncate text-slate-300">{t.who}</span>
             ))}
+          {t.project && <span className="truncate text-slate-500">· {t.project}</span>}
           {t.dueTime && <span className="tabular-nums text-slate-400">ore {t.dueTime}</span>}
           {late > 0 ? (
             <span className="font-semibold text-rose-300">{late === 1 ? 'da ieri' : `da ${late} giorni`}</span>
