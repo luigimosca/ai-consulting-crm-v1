@@ -753,7 +753,13 @@ function personName(p: GooglePerson): string {
   return (n?.displayName || n?.unstructuredName || [n?.givenName, n?.familyName].filter(Boolean).join(' ') || '').trim();
 }
 
-export async function listImportableContacts(userId: string, query = ''): Promise<ImportableContact[]> {
+export async function listImportableContacts(
+  userId: string,
+  query = '',
+  opts: { phone?: string } = {}
+): Promise<ImportableContact[]> {
+  // Ricerca per numero esatto (es. chi ha appena chiamato): vale qualsiasi numero del contatto, non solo il primo
+  const wantedPhone = opts.phone ? normalizePhone(opts.phone) : '';
   const conn = getContactsConnection(userId);
   if (!conn || conn.status !== 'active') throw new GoogleContactsError('Google Contatti non collegato');
   const index = await loadPeople(conn, true);
@@ -774,8 +780,12 @@ export async function listImportableContacts(userId: string, query = ''): Promis
 
   const q = query.trim().toLowerCase();
   return index.people
+    .filter((p) => !wantedPhone || (p.phoneNumbers || []).some((x) => normalizePhone(x.value) === wantedPhone))
     .map((p) => {
-      const phone = p.phoneNumbers?.[0]?.value || null;
+      const phone =
+        (wantedPhone && (p.phoneNumbers || []).find((x) => normalizePhone(x.value) === wantedPhone)?.value) ||
+        p.phoneNumbers?.[0]?.value ||
+        null;
       const email = p.emailAddresses?.[0]?.value || null;
       const linked = linkByResource.get(p.resourceName);
       const lead =

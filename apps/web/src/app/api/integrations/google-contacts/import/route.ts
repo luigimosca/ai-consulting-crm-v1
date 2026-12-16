@@ -16,9 +16,15 @@ function failure(error: unknown) {
 export async function GET(request: Request) {
   const user = await requireApiUser(['admin', 'operator']);
   if (user instanceof NextResponse) return user;
-  const q = new URL(request.url).searchParams.get('q') || '';
+  const params = new URL(request.url).searchParams;
+  const q = params.get('q') || '';
+  // ?phone=… cerca il contatto con quel numero esatto (chi ha appena chiamato)
+  const phone = (params.get('phone') || '').replace(/[^\d+]/g, '').slice(0, 20);
+  if (params.has('phone') && phone.replace(/\D/g, '').length < 6) {
+    return NextResponse.json({ success: true, total: 0, contacts: [] });
+  }
   try {
-    const contacts = await listImportableContacts(user.userId, q);
+    const contacts = await listImportableContacts(user.userId, q, phone ? { phone } : {});
     return NextResponse.json({ success: true, total: contacts.length, contacts: contacts.slice(0, 300) });
   } catch (error) {
     return failure(error);

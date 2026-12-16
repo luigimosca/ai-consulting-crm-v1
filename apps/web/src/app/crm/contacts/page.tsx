@@ -45,6 +45,15 @@ const STATUS_LABEL: Record<string, string> = {
   perso: 'perso',
 };
 
+/** Contatto della rubrica Google con il numero di chi ha appena chiamato. */
+interface GoogleMatch {
+  resourceName: string;
+  name: string;
+  company: string | null;
+  phone: string | null;
+  inCrm: { id: string; companyName: string } | null;
+}
+
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
 
 function letterOf(name: string): string {
@@ -104,7 +113,10 @@ export default function RubricaPage() {
   const [quickAdd, setQuickAdd] = useState<{ phone: string; endedAt?: string } | null>(null);
   const [googleOpen, setGoogleOpen] = useState(false);
   // Chiamata appena finita con un numero che non è nel CRM (aperto da MacroDroid)
-  const [unknownCall, setUnknownCall] = useState<{ phone: string; endedAt: string } | null>(null);
+  const [unknownCall, setUnknownCall] = useState<{ phone: string; endedAt: string; google: GoogleMatch | 'loading' | null } | null>(null);
+  const [callDirection, setCallDirection] = useState<'inbound' | 'outbound'>('inbound');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const loadedRef = useRef(false);
 
   const load = useCallback(async (silent = false) => {
@@ -146,7 +158,55 @@ export default function RubricaPage() {
     const d = phoneDigits(phone);
     return contactsRef.current.some((c) => c.phone && phoneDigits(c.phone) === d);
   }, []);
-  const onUnknownNumber = useCallback((phone: string, endedAt: string) => setUnknownCall({ phone: displayPhone(phone), endedAt }), []);
+  const onUnknownNumber = useCallback(
+    (raw: string, endedAt: string) => {
+      const phone = displayPhone(raw);
+      setCallDirection('inbound');
+      setImportError(null);
+      setUnknownCall({ phone, endedAt, google: limited ? null : 'loading' });
+      if (limited) return;
+      // Non è nel CRM: magari è nella rubrica Google del telefono
+      fetch(`/api/integrations/google-contacts/import?phone=${encodeURIComponent(phone)}&t=${Date.now()}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          const match: GoogleMatch | null = d?.contacts?.[0] || null;
+          setUnknownCall((u) => (u && u.phone === phone ? { ...u, google: match } : u));
+        })
+        .catch(() => setUnknownCall((u) => (u && u.phone === phone ? { ...u, google: null } : u)));
+    },
+    [limited]
+  );
+
+  const googleLabel = (g: GoogleMatch) => (g.company && g.company !== g.name ? `${g.name || g.company} · ${g.company}` : g.name || g.company || '');
+
+  /** Esito della chiamata appena finita, collegato a una scheda (esistente o appena importata). */
+  const completeUnknown = (leadId: string, name: string) => {
+    if (!unknownCall) return;
+    completePhoneCall({ leadId, name, phone: unknownCall.phone, direction: callDirection, calledAt: unknownCall.endedAt, durationSeconds: 0 });
+    setUnknownCall(null);
+  };
+
+  const importFromGoogle = async (g: GoogleMatch) => {
+    setImporting(true);
+    setImportError(null);
+    try {
+      const res = await fetch('/api/integrations/google-contacts/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: [{ resourceName: g.resourceName, leadType: 'prospect' }] }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Importazione non riuscita');
+      const created = data.created?.[0];
+      if (!created) throw new Error('Questo contatto è già nel CRM: cercalo in rubrica.');
+      load(true);
+      completeUnknown(created.id, googleLabel(g));
+    } catch (e: any) {
+      setImportError(e.message);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const partnerOptions = useMemo(
     () =>
@@ -321,32 +381,83 @@ export default function RubricaPage() {
 
       {!picking && <CallsToComplete isKnownNumber={limited ? undefined : isKnownNumber} onUnknownNumber={limited ? undefined : onUnknownNumber} />}
 
-      {unknownCall && !picking && (
-        <div role="status" className="rounded-xl border border-blue-600/50 bg-blue-950/40 px-3 py-3 text-sm text-blue-50">
-          <div className="flex items-start gap-2">
-            <PhoneMissed className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
-            <span className="flex-1">
-              <strong className="tabular-nums">{unknownCall.phone}</strong> non è nel CRM.
-            </span>
+      {unknownCall && !picking && (() => {
+        const g = unknownCall.google && unknownCall.google !== 'loading' ? unknownCall.google : null;
+        const btnMain = 'inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60';
+        const btnSecondary = 'rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-200 hover:bg-slate-800';
+        return (
+          <div role="status" className="rounded-xl border border-blue-600/50 bg-blue-950/40 px-3 py-3 text-sm text-blue-50">
+            <div className="flex items-start gap-2">
+              <PhoneMissed className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+              <span className="flex-1">
+                <strong className="tabular-nums">{unknownCall.phone}</strong>{' '}
+                {g?.inCrm ? (
+                  <>
+                    è nella tua rubrica Google come <strong>{googleLabel(g)}</strong>, che nel CRM è la scheda{' '}
+                    <strong>{g.inCrm.companyName}</strong> (con un altro numero).
+                  </>
+                ) : g ? (
+                  <>
+                    non è nel CRM, ma è nella tua rubrica Google come <strong>{googleLabel(g)}</strong>.
+                  </>
+                ) : (
+                  <>non è nel CRM.</>
+                )}
+                {unknownCall.google === 'loading' && <span className="block text-xs text-blue-200/70">Controllo la rubrica Google…</span>}
+              </span>
+            </div>
+            {g && (
+              <div role="radiogroup" aria-label="Chi ha chiamato" className="mt-2.5 flex flex-wrap items-center gap-2 pl-6 text-xs text-blue-100">
+                <span>La chiamata:</span>
+                {(
+                  [
+                    { key: 'inbound', label: 'l’ho ricevuta' },
+                    { key: 'outbound', label: 'l’ho fatta io' },
+                  ] as const
+                ).map((d) => (
+                  <button
+                    key={d.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={callDirection === d.key}
+                    onClick={() => setCallDirection(d.key)}
+                    className={cn(
+                      'rounded-full border px-2.5 py-1',
+                      callDirection === d.key ? 'border-blue-400 bg-blue-500/25 text-white' : 'border-slate-700 hover:bg-slate-800'
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {importError && <p className="mt-2 pl-6 text-xs text-rose-200">{importError}</p>}
+            <div className="mt-2.5 flex flex-wrap gap-2 pl-6">
+              {g?.inCrm ? (
+                <button type="button" onClick={() => completeUnknown(g.inCrm!.id, g.inCrm!.companyName)} className={btnMain}>
+                  <CheckCircle2 className="h-4 w-4" /> Dai l’esito su questa scheda
+                </button>
+              ) : g ? (
+                <button type="button" disabled={importing} onClick={() => importFromGoogle(g)} className={btnMain}>
+                  {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <BookUser className="h-4 w-4" />} Importalo da Google
+                </button>
+              ) : (
+                <button type="button" onClick={() => openQuickAdd(unknownCall.phone, unknownCall.endedAt)} className={btnMain}>
+                  <UserPlus className="h-4 w-4" /> Aggiungilo
+                </button>
+              )}
+              {g && !g.inCrm && (
+                <button type="button" onClick={() => openQuickAdd(unknownCall.phone, unknownCall.endedAt)} className={btnSecondary}>
+                  Scrivilo a mano
+                </button>
+              )}
+              <button type="button" onClick={() => setUnknownCall(null)} className={btnSecondary}>
+                Non serve
+              </button>
+            </div>
           </div>
-          <div className="mt-2.5 flex flex-wrap gap-2 pl-6">
-            <button
-              type="button"
-              onClick={() => openQuickAdd(unknownCall.phone, unknownCall.endedAt)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
-            >
-              <UserPlus className="h-4 w-4" /> Aggiungilo
-            </button>
-            <button
-              type="button"
-              onClick={() => setUnknownCall(null)}
-              className="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-200 hover:bg-slate-800"
-            >
-              Non serve
-            </button>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {notice && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-4 py-2.5 text-sm text-emerald-100">
