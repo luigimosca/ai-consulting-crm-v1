@@ -198,7 +198,14 @@ export default function RubricaPage() {
       setQuickAdd({ phone: '' });
       window.history.replaceState(null, '', window.location.pathname);
     }
-    return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
+    const onNuovo = (e: Event) => {
+      if ((e as CustomEvent).detail === 'contatto') setQuickAdd({ phone: '' });
+    };
+    window.addEventListener('crm:nuovo', onNuovo);
+    return () => {
+      window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
+      window.removeEventListener('crm:nuovo', onNuovo);
+    };
   }, [load]);
 
   const contactsRef = useRef<Contact[]>([]);

@@ -32,6 +32,7 @@ import {
   ListPlus,
   CalendarPlus,
   PhoneCall,
+  RotateCcw,
 } from 'lucide-react';
 import { cn, APP_VERSION } from '@/lib/utils';
 
@@ -67,6 +68,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
     { label: 'Nuova attività', hint: 'Cosa fare, quando, per chi', href: '/crm/da-fare/nuova', icon: ListPlus },
     { label: 'Nuovo contatto', hint: 'Nome e numero', href: '/crm/contacts?nuovo=contatto', icon: UserPlus },
     { label: 'Appuntamento', hint: 'Anche con Google Meet', href: '/crm/calendar?nuovo=appuntamento', icon: CalendarPlus },
+    { label: 'Richiamata', hint: 'Da richiamare in un giorno e ora', href: '/crm/calendar?nuovo=richiamata', icon: RotateCcw },
     { label: 'Registra chiamata', hint: 'Esito di una telefonata', href: '/crm/calendar?nuovo=chiamata', icon: PhoneCall },
   ];
 
@@ -274,7 +276,16 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
                         key={href}
                         href={href}
                         role="menuitem"
-                        onClick={() => setPlusOpen(false)}
+                        onClick={(e) => {
+                          setPlusOpen(false);
+                          // Già su quella pagina: niente ricarica, la pagina apre da sola il modulo giusto
+                          const [path, query] = href.split('?');
+                          const nuovo = new URLSearchParams(query || '').get('nuovo');
+                          if (nuovo && path === pathname) {
+                            e.preventDefault();
+                            window.dispatchEvent(new CustomEvent('crm:nuovo', { detail: nuovo }));
+                          }
+                        }}
                         className={cn('flex items-start gap-3 px-4 py-3 hover:bg-slate-800', i > 0 && 'border-t border-slate-800')}
                       >
                         <Icon className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />

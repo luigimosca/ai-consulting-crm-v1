@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { GoogleLinkBox } from '@/components/crm/GoogleLinkBox';
+import { ContactPicker, type PickedContact } from '@/components/crm/ContactPicker';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -287,8 +288,8 @@ function WeekView({
 
   return (
     <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-      {/* Day headers */}
-      <div className={`grid ${gridCols} bg-slate-950/60 border-b border-slate-800`}>
+      {/* Day headers (vista Giorno sul telefono: il giorno è già scritto sopra) */}
+      <div className={`${isDay ? 'hidden md:grid' : 'grid'} ${gridCols} bg-slate-950/60 border-b border-slate-800`}>
         <div />
         {days.map((day, i) => {
           const isToday = day.key === todayKey;
@@ -508,7 +509,7 @@ export default function CalendarPage() {
     locationType: 'video_call',
     meetingUrl: '',
     meetingAddress: '',
-    startDate: new Date().toISOString().slice(0, 10),
+    startDate: localIsoDay(),
     startTime: '10:00',
     durationMinutes: 45,
     leadId: '',
@@ -521,7 +522,7 @@ export default function CalendarPage() {
   const [newCallbackForm, setNewCallbackForm] = useState({
     reason: '',
     priority: 'medium',
-    date: new Date().toISOString().slice(0, 10),
+    date: localIsoDay(),
     time: '11:00',
     leadId: '',
     companyId: '',
@@ -534,7 +535,7 @@ export default function CalendarPage() {
     durationSeconds: 120,
     notes: '',
     scheduleFollowup: false,
-    followupDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+    followupDate: localIsoDay(1),
     followupTime: '10:00',
     followupReason: '',
     leadId: '',
@@ -575,13 +576,17 @@ export default function CalendarPage() {
     }
   }, [currentDate, viewMode]);
 
+  const loadSeq = React.useRef(0);
   const loadEvents = async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const res = await fetch(
         `/api/activities/calendar?startDate=${encodeURIComponent(startIso)}&endDate=${encodeURIComponent(endIso)}`
       );
       const data = await res.json();
+      // Una risposta vecchia (es. il mese caricato prima di passare al giorno) non deve sovrascrivere quella giusta
+      if (seq !== loadSeq.current) return;
       if (data.success && Array.isArray(data.events)) {
         setEvents(data.events);
         setGoogleLoadError(data.google?.error || null);
@@ -612,8 +617,14 @@ export default function CalendarPage() {
     // Result of the Google linking flow (?google=connected|cancelled|...)
     const params = new URLSearchParams(window.location.search);
     const nuovo = params.get('nuovo');
-    if (nuovo === 'appuntamento') setIsNewApptModalOpen(true);
-    if (nuovo === 'chiamata') setIsLogCallModalOpen(true);
+    const openNuovo = (v: string | null) => {
+      if (v === 'appuntamento') setIsNewApptModalOpen(true);
+      if (v === 'chiamata') setIsLogCallModalOpen(true);
+      if (v === 'richiamata') setIsNewCallbackModalOpen(true);
+    };
+    openNuovo(nuovo);
+    const onNuovo = (e: Event) => openNuovo((e as CustomEvent).detail);
+    window.addEventListener('crm:nuovo', onNuovo);
     if (nuovo) {
       params.delete('nuovo');
       const q = params.toString();
@@ -626,6 +637,7 @@ export default function CalendarPage() {
       const query = params.toString();
       window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
     }
+    return () => window.removeEventListener('crm:nuovo', onNuovo);
   }, []);
 
   const handleDisconnectGoogle = async () => {
@@ -651,10 +663,17 @@ export default function CalendarPage() {
   // Filter events
   // Month view loads the whole 6-week grid: counters only consider the month on screen.
   const periodEvents = useMemo(() => {
-    if (viewMode !== 'month') return events;
-    const monthPrefix = localDayKey(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)).slice(0, 7);
-    return events.filter((e) => localDayKey(e.startTime).startsWith(monthPrefix));
-  }, [events, viewMode, currentDate]);
+    if (viewMode === 'month') {
+      const monthPrefix = localDayKey(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)).slice(0, 7);
+      return events.filter((e) => localDayKey(e.startTime).startsWith(monthPrefix));
+    }
+    const from = new Date(startIso).getTime();
+    const to = new Date(endIso).getTime();
+    return events.filter((e) => {
+      const t = new Date(e.startTime).getTime();
+      return t >= from && t <= to;
+    });
+  }, [events, viewMode, currentDate, startIso, endIso]);
 
   const typeCounts = useMemo(() => {
     const counts = { all: periodEvents.length, appointment: 0, callback: 0, google: 0 };
@@ -770,7 +789,7 @@ export default function CalendarPage() {
           locationType: 'video_call',
           meetingUrl: '',
           meetingAddress: '',
-          startDate: new Date().toISOString().slice(0, 10),
+          startDate: localIsoDay(),
           startTime: '10:00',
           durationMinutes: 45,
           leadId: '',
@@ -826,7 +845,7 @@ export default function CalendarPage() {
         setNewCallbackForm({
           reason: '',
           priority: 'medium',
-          date: new Date().toISOString().slice(0, 10),
+          date: localIsoDay(),
           time: '11:00',
           leadId: '',
           companyId: '',
@@ -882,7 +901,7 @@ export default function CalendarPage() {
           durationSeconds: 120,
           notes: '',
           scheduleFollowup: false,
-          followupDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
+          followupDate: localIsoDay(1),
           followupTime: '10:00',
           followupReason: '',
           leadId: '',
@@ -1124,9 +1143,9 @@ export default function CalendarPage() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
           <h1 className="flex items-center gap-2 text-xl font-bold text-white tracking-tight">
             <CalendarIcon className="h-5 w-5 text-blue-400" />
-            Calendario & Chiamate
+            Calendario<span className="hidden md:inline"> & Chiamate</span>
           </h1>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="hidden md:flex flex-wrap items-center gap-1.5 text-xs">
             <span
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-blue-500/10 text-blue-300 border border-blue-500/20"
               title="Appuntamenti nel periodo mostrato"
@@ -1158,7 +1177,25 @@ export default function CalendarPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Telefono: solo lo stato di Google; il resto si crea dal "+" in alto */}
+        <button
+          type="button"
+          onClick={handleOpenSyncModal}
+          className="md:hidden inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-slate-300 hover:text-white"
+          aria-label={googleStatus?.connected ? 'Google Calendar collegato' : 'Collega Google Calendar'}
+        >
+          {googleStatus?.connected ? (
+            <>
+              <span className="h-2 w-2 rounded-full bg-emerald-400" /> Google
+            </>
+          ) : (
+            <>
+              <Link2 className="h-3.5 w-3.5 text-indigo-400" /> Collega Google
+            </>
+          )}
+        </button>
+
+        <div className="hidden md:flex flex-wrap items-center gap-2">
           <button
             onClick={handleOpenSyncModal}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-700/50 text-xs font-medium transition-all"
@@ -1201,7 +1238,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Toolbar: Navigation & View Selectors */}
-      <div className="bg-slate-900/90 border border-slate-800 px-3 py-2 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-2">
+      <div className="md:bg-slate-900/90 md:border md:border-slate-800 md:px-3 md:py-2 md:rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-2">
         {/* Navigation Controls */}
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
@@ -1226,13 +1263,13 @@ export default function CalendarPage() {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div className="text-base font-semibold text-white first-letter:uppercase">{periodTitle}</div>
+          <div className="min-w-0 truncate text-base font-semibold text-white first-letter:uppercase">{periodTitle}</div>
         </div>
 
         {/* Filters & View Switchers */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2 md:gap-3">
           {/* Type Filter */}
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+          <div className="order-2 md:order-none -mx-1 md:mx-0 flex items-center gap-1 overflow-x-auto px-1 md:px-1 md:py-1 md:bg-slate-950 md:rounded-xl md:border md:border-slate-800 text-xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:shrink-0 [&>button]:whitespace-nowrap">
             <button
               onClick={() => setTypeFilter('all')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
@@ -1270,7 +1307,7 @@ export default function CalendarPage() {
           </div>
 
           {/* View Mode */}
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
+          <div className="order-1 md:order-none grid grid-cols-4 md:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs">
             <button
               onClick={() => changeView('month')}
               className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
@@ -1403,8 +1440,8 @@ export default function CalendarPage() {
         />
       ) : (
         /* Agenda View */
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-          <h2 className="text-lg font-semibold text-white mb-4">Prossime Attività in Agenda</h2>
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 md:p-6">
+          <h2 className="hidden md:block text-lg font-semibold text-white mb-4">Prossime Attività in Agenda</h2>
           {filteredEvents.length === 0 ? (
             <div className="text-center py-12 text-slate-500">
               Nessuna attività programmata nel periodo selezionato.
@@ -1745,6 +1782,8 @@ export default function CalendarPage() {
                 />
               </div>
 
+              <ForWhom onChange={(leadId, companyId) => setNewApptForm((f) => ({ ...f, leadId, companyId }))} />
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Tipo</label>
@@ -1951,6 +1990,8 @@ export default function CalendarPage() {
                 />
               </div>
 
+              <ForWhom label="Chi richiamare" onChange={(leadId, companyId) => setNewCallbackForm((f) => ({ ...f, leadId, companyId }))} />
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Data *</label>
@@ -2027,6 +2068,7 @@ export default function CalendarPage() {
             </div>
 
             <form onSubmit={handleLogCall} className="p-6 space-y-4">
+              <ForWhom label="Con chi" onChange={(leadId, companyId) => setLogCallForm((f) => ({ ...f, leadId, companyId }))} />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Direzione</label>
@@ -2325,6 +2367,50 @@ export default function CalendarPage() {
             </div>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Giorno di oggi (o tra N giorni) sull'ora del telefono, non di Londra. */
+function localIsoDay(offsetDays = 0): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** "Per chi?": persona o azienda del CRM (o da Google, importata al volo). */
+function ForWhom({ label = 'Per chi', onChange }: { label?: string; onChange: (leadId: string, companyId: string) => void }) {
+  const [picked, setPicked] = useState<PickedContact | null>(null);
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">{label}</label>
+      {picked ? (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm">
+          <span className="min-w-0 truncate text-white">
+            {picked.name}
+            {picked.company && picked.company !== picked.name && <span className="text-slate-400"> · {picked.company}</span>}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setPicked(null);
+              onChange('', '');
+            }}
+            aria-label="Togli"
+            className="text-slate-400 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <ContactPicker
+          placeholder="Cerca persona o azienda (CRM e Google)…"
+          onPick={(c) => {
+            setPicked(c);
+            onChange(c.leadId || '', c.leadId ? '' : c.companyId || '');
+          }}
+        />
       )}
     </div>
   );
