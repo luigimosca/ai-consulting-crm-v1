@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
-import { createPhoneSyncToken, disablePhoneSync, isPhoneSyncEnabled, listCallsToComplete } from '@/lib/phone-sync';
+import { createPhoneSyncToken, disablePhoneSync, isPhoneSyncEnabled, lastPhoneSignal, listCallsToComplete } from '@/lib/phone-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +16,10 @@ function baseUrl(request: Request) {
 export async function GET() {
   const user = await requireApiUser();
   if (user instanceof NextResponse) return user;
-  return NextResponse.json({ enabled: isPhoneSyncEnabled(user.userId), toComplete: listCallsToComplete(user) }, { headers: noStore });
+  return NextResponse.json(
+    { enabled: isPhoneSyncEnabled(user.userId), lastSignal: lastPhoneSignal(user.userId), toComplete: listCallsToComplete(user) },
+    { headers: noStore }
+  );
 }
 
 /** Crea un nuovo codice personale (il precedente smette di funzionare) e restituisce gli indirizzi da copiare. */
@@ -28,12 +31,8 @@ export async function POST(request: Request) {
   return NextResponse.json(
     {
       enabled: true,
-      urls: {
-        incoming: `${base}&event=incoming&number={call_number}`,
-        outgoing: `${base}&event=outgoing&number={call_number}`,
-        ended: `${base}&event=ended&number={call_number}`,
-        missed: `${base}&event=missed&number={call_number}`,
-      },
+      // Una sola macro: MacroDroid mette al posto delle parentesi il tipo di chiamata e il numero
+      url: `${base}&event={trigger_that_fired}&number={call_number}`,
     },
     { headers: noStore }
   );

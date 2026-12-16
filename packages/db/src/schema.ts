@@ -15,6 +15,9 @@ export const users = sqliteTable('users', {
   limitedAccess: integer('limited_access', { mode: 'boolean' }).notNull().default(false),
   // Impronta (SHA-256) del codice personale con cui il telefono invia le chiamate al CRM
   phoneSyncTokenHash: text('phone_sync_token_hash'),
+  // Ultimo segnale ricevuto dal telefono (per mostrare che il collegamento funziona)
+  phoneSyncLastAt: text('phone_sync_last_at'),
+  phoneSyncLastInfo: text('phone_sync_last_info'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at'),
 });

@@ -1344,6 +1344,8 @@ export function initDatabase() {
     "ALTER TABLE crm_calls ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'",
     'CREATE TABLE IF NOT EXISTS phone_call_events (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), number_digits TEXT, direction TEXT NOT NULL, started_at TEXT NOT NULL)',
     'CREATE INDEX IF NOT EXISTS phone_call_events_user_idx ON phone_call_events(user_id)',
+    'ALTER TABLE users ADD COLUMN phone_sync_last_at TEXT',
+    'ALTER TABLE users ADD COLUMN phone_sync_last_info TEXT',
   ];
   for (const m of migrations) {
     try {

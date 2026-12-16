@@ -18,6 +18,43 @@ import { normalizePhone } from './google-contacts';
 export type PhoneEvent = 'incoming' | 'outgoing' | 'ended' | 'missed';
 export const PHONE_EVENTS: PhoneEvent[] = ['incoming', 'outgoing', 'ended', 'missed'];
 
+/**
+ * Con una sola macro MacroDroid manda il nome dell'attivatore scattato ({trigger_that_fired}),
+ * scritto nella lingua del telefono: "Chiamata in arrivo", "Call Ended"… Qui lo traduciamo.
+ * Restituisce 'active' per "chiamata attiva" (non serve: si ignora) e null se non si capisce.
+ */
+const EVENT_WORDS: Array<[PhoneEvent | 'active', RegExp]> = [
+  ['missed', /\b(missed|persa|perse|non rispost|manqu|perdida|verpasst|entgangen)/],
+  ['ended', /\b(ended|end|terminat|conclus|finit|fine|termin|finaliz|beendet)/],
+  ['outgoing', /\b(outgoing|uscita|effettuat|sortant|saliente|ausgehend)/],
+  ['incoming', /\b(incoming|arrivo|entrata|in ingresso|ricevut|entrant|eingehend)/],
+  ['active', /\b(active|attiva|in corso|activo|aktiv)/],
+];
+
+export function parsePhoneEvent(raw: string | null | undefined): PhoneEvent | 'active' | null {
+  const text = (raw || '').trim().toLowerCase();
+  if (!text) return null;
+  if ((PHONE_EVENTS as string[]).includes(text)) return text as PhoneEvent;
+  // Il nome "dettagliato" può aggiungere la configurazione dopo i due punti: conta l'inizio
+  const head = text.split(/[:(]/)[0];
+  for (const [event, re] of EVENT_WORDS) if (re.test(head)) return event;
+  for (const [event, re] of EVENT_WORDS) if (re.test(text)) return event;
+  return null;
+}
+
+/** Ricorda l'ultimo segnale arrivato, per far vedere nel CRM che il telefono è collegato. */
+export function recordPhoneSignal(userId: string, info: string): void {
+  db.update(users)
+    .set({ phoneSyncLastAt: new Date().toISOString(), phoneSyncLastInfo: info.slice(0, 120) })
+    .where(eq(users.id, userId))
+    .run();
+}
+
+export function lastPhoneSignal(userId: string): { at: string; info: string | null } | null {
+  const row = db.select({ at: users.phoneSyncLastAt, info: users.phoneSyncLastInfo }).from(users).where(eq(users.id, userId)).get();
+  return row?.at ? { at: row.at, info: row.info } : null;
+}
+
 /** Oltre questo tempo un inizio chiamata senza fine viene dimenticato. */
 const START_TTL_MS = 6 * 60 * 60 * 1000;
 /** Una chiamata persa e la "fine chiamata" dello stesso squillo arrivano a pochi secondi. */
@@ -37,14 +74,14 @@ const hashToken = (token: string) => crypto.createHash('sha256').update(token).d
 export function createPhoneSyncToken(userId: string): string {
   const token = `ph_${crypto.randomBytes(24).toString('base64url')}`;
   db.update(users)
-    .set({ phoneSyncTokenHash: hashToken(token), updatedAt: new Date().toISOString() })
+    .set({ phoneSyncTokenHash: hashToken(token), phoneSyncLastAt: null, phoneSyncLastInfo: null, updatedAt: new Date().toISOString() })
     .where(eq(users.id, userId))
     .run();
   return token;
 }
 
 export function disablePhoneSync(userId: string): void {
-  db.update(users).set({ phoneSyncTokenHash: null, updatedAt: new Date().toISOString() }).where(eq(users.id, userId)).run();
+  db.update(users).set({ phoneSyncTokenHash: null, phoneSyncLastAt: null, phoneSyncLastInfo: null, updatedAt: new Date().toISOString() }).where(eq(users.id, userId)).run();
   db.delete(phoneCallEvents).where(eq(phoneCallEvents.userId, userId)).run();
 }
 

@@ -6,11 +6,11 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Loader2, PhoneIncoming, PhoneOutgoing, Smartphone } from 'lucide-react';
+import { Check, Copy, Loader2, PhoneIncoming, PhoneOutgoing, RefreshCw, Smartphone } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { CALL_LOGGED_EVENT, completePhoneCall } from '@/components/crm/CallTracker';
 
-type Urls = { incoming: string; outgoing: string; ended: string; missed: string };
+type LastSignal = { at: string; info: string | null } | null;
 
 type ToComplete = {
   id: string;
@@ -23,11 +23,11 @@ type ToComplete = {
   calledAt: string;
 };
 
-const STEPS: Array<{ key: keyof Urls; trigger: string; name: string }> = [
-  { key: 'incoming', trigger: 'Chiamata in arrivo (Call Incoming)', name: 'CRM 1 - In arrivo' },
-  { key: 'outgoing', trigger: 'Chiamata in uscita (Call Outgoing)', name: 'CRM 2 - In uscita' },
-  { key: 'ended', trigger: 'Chiamata terminata (Call Ended), qualsiasi', name: 'CRM 3 - Fine' },
-  { key: 'missed', trigger: 'Chiamata persa (Call Missed)', name: 'CRM 4 - Persa' },
+const TRIGGERS = [
+  'Chiamata in arrivo (Call Incoming)',
+  'Chiamata in uscita (Call Outgoing)',
+  'Chiamata terminata (Call Ended)',
+  'Chiamata persa (Call Missed)',
 ];
 
 function CopyField({ value }: { value: string }) {
@@ -71,21 +71,31 @@ function CopyField({ value }: { value: string }) {
 export function PhoneSyncButton() {
   const [open, setOpen] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [urls, setUrls] = useState<Urls | null>(null);
+  const [url, setUrl] = useState<string | null>(null);
+  const [lastSignal, setLastSignal] = useState<LastSignal>(null);
+  const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const openDialog = async () => {
-    setOpen(true);
-    setError(null);
+  const loadStatus = async () => {
+    setChecking(true);
     try {
       const res = await fetch('/api/integrations/phone-sync', { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Impossibile leggere lo stato');
       setEnabled(!!data.enabled);
+      setLastSignal(data.lastSignal || null);
     } catch (e: any) {
       setError(e.message);
+    } finally {
+      setChecking(false);
     }
+  };
+
+  const openDialog = async () => {
+    setOpen(true);
+    setError(null);
+    await loadStatus();
   };
 
   const create = async () => {
@@ -96,7 +106,8 @@ export function PhoneSyncButton() {
       const res = await fetch('/api/integrations/phone-sync', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Collegamento non riuscito');
-      setUrls(data.urls);
+      setUrl(data.url);
+      setLastSignal(null);
       setEnabled(true);
     } catch (e: any) {
       setError(e.message);
@@ -112,7 +123,8 @@ export function PhoneSyncButton() {
       const res = await fetch('/api/integrations/phone-sync', { method: 'DELETE' });
       if (!res.ok) throw new Error('Operazione non riuscita');
       setEnabled(false);
-      setUrls(null);
+      setUrl(null);
+      setLastSignal(null);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -122,7 +134,7 @@ export function PhoneSyncButton() {
 
   const close = () => {
     setOpen(false);
-    setUrls(null); // gli indirizzi contengono il codice: non restano a schermo
+    setUrl(null); // l'indirizzo contiene il codice: non resta a schermo
   };
 
   return (
@@ -153,47 +165,72 @@ export function PhoneSyncButton() {
             <div className="flex items-center gap-2 text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" /> Controllo…
             </div>
-          ) : urls ? (
+          ) : url ? (
             <div className="space-y-3">
-              <ol className="list-decimal space-y-1.5 pl-5">
+              <ol className="list-decimal space-y-2 pl-5">
                 <li>
-                  Sul telefono installa <strong>MacroDroid</strong> dal Play Store e aprilo. Concedi il permesso sul
-                  telefono quando te lo chiede.
+                  Sul telefono installa <strong>MacroDroid</strong> dal Play Store e aprilo.
                 </li>
                 <li>
-                  Crea le 4 macro qui sotto. Per ognuna: <em>Aggiungi macro</em> → scegli l&apos;<strong>attivatore</strong>{' '}
-                  indicato → come <strong>azione</strong> scegli <em>Richiesta HTTP</em> (metodo GET) → incolla
-                  l&apos;indirizzo nel campo URL → salva con il nome indicato.
+                  Tocca <em>Aggiungi macro</em>. Negli <strong>attivatori</strong> (Triggers), sezione <em>Chiamate</em>,
+                  aggiungi questi quattro, ognuno con <em>Qualsiasi numero</em>:
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-200">
+                    {TRIGGERS.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                  <span className="text-xs text-slate-400">Concedi i permessi che il telefono ti chiede.</span>
                 </li>
                 <li>
-                  Lascia scritto <span className="font-mono">{'{call_number}'}</span> com&apos;è: al suo posto MacroDroid
-                  mette il numero della chiamata.
+                  Nelle <strong>azioni</strong> (Actions) aggiungi <em>Richiesta HTTP</em> (HTTP Request), metodo{' '}
+                  <strong>GET</strong>, e nel campo URL incolla questo indirizzo:
+                  <div className="mt-1.5">
+                    <CopyField value={url} />
+                  </div>
+                </li>
+                <li>
+                  Salva la macro con un nome a piacere, per esempio <em>CRM chiamate</em>.
+                </li>
+                <li>
+                  Nelle impostazioni del telefono togli MacroDroid dal <strong>risparmio batteria</strong>, così non viene
+                  fermato.
                 </li>
               </ol>
-              {STEPS.map((s, i) => (
-                <div key={s.key} className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                  <div className="text-slate-100">
-                    <span className="font-semibold">Macro {i + 1}</span> · attivatore: {s.trigger}
-                  </div>
-                  <div className="text-xs text-slate-500">Nome: {s.name}</div>
-                  <CopyField value={urls[s.key]} />
-                </div>
-              ))}
               <p className="rounded-lg border border-amber-600/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-100">
-                Questi indirizzi contengono il tuo codice personale: non condividerli. Quando chiudi questa finestra non
-                si vedono più. Se li perdi, crea un nuovo collegamento.
+                L&apos;indirizzo contiene il tuo codice personale: non condividerlo. Quando chiudi questa finestra non si
+                vede più. Se lo perdi, rifai il collegamento.
               </p>
               <p className="text-xs text-slate-400">
-                Per provare: fatti chiamare da un numero che è nel CRM. Dopo la chiamata lo trovi nella scheda e in cima alla
-                Rubrica, tra le chiamate a cui dare l&apos;esito.
+                Per provare: fai o ricevi una chiamata, poi riapri questa finestra. Sotto &ldquo;Ultimo segnale&rdquo;
+                vedrai se il telefono ha parlato con il CRM.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
               {enabled ? (
-                <p className="rounded-lg border border-emerald-600/40 bg-emerald-950/40 px-3 py-2 text-emerald-100">
-                  Il telefono è collegato.
-                </p>
+                <div className="space-y-1 rounded-lg border border-emerald-600/40 bg-emerald-950/40 px-3 py-2 text-emerald-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">Collegamento attivo</span>
+                    <button
+                      type="button"
+                      onClick={loadStatus}
+                      disabled={checking}
+                      className="inline-flex items-center gap-1 text-xs text-emerald-200 hover:text-white disabled:opacity-60"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} /> Aggiorna
+                    </button>
+                  </div>
+                  <div className="text-xs text-emerald-200/90">
+                    {lastSignal ? (
+                      <>
+                        Ultimo segnale dal telefono: {when(lastSignal.at)}
+                        {lastSignal.info ? ` · ${lastSignal.info}` : ''}
+                      </>
+                    ) : (
+                      'Nessun segnale dal telefono finora. Fai una chiamata di prova e tocca Aggiorna.'
+                    )}
+                  </div>
+                </div>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 <button
