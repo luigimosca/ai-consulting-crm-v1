@@ -52,6 +52,7 @@ import { ProjectAccessesTab } from '@/components/crm/ProjectAccessesTab';
 import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
 import { ProjectTasksPanel, todayKey, dueState, formatDueLabel } from '@/components/crm/ProjectTasksPanel';
 import { ProjectQuotesPanel } from '@/components/crm/ProjectQuotesPanel';
+import { ContactPicker } from '@/components/crm/ContactPicker';
 
 export default function ProjectDetailPage({
   params,
@@ -126,6 +127,7 @@ export default function ProjectDetailPage({
   const [isLinkingOrder, setIsLinkingOrder] = useState(false);
 
   const [isEditProjectOpen, setIsEditProjectOpen] = useState(false);
+  const [pickedLeadName, setPickedLeadName] = useState<string | null>(null);
   const [projectForm, setProjectForm] = useState({
     title: '',
     description: '',
@@ -402,6 +404,8 @@ export default function ProjectDetailPage({
           ...projectForm,
           companyId: projectForm.companyId || null,
           leadId: projectForm.leadId || null,
+          // "Seleziona manager" vuoto = nessun responsabile (una stringa vuota viene rifiutata dal database)
+          managerId: projectForm.managerId || null,
         }),
       });
       if (res.ok) {
@@ -695,6 +699,7 @@ export default function ProjectDetailPage({
   };
 
   const openEditProject = async () => {
+    setPickedLeadName(null);
     setIsEditProjectOpen(true);
     if (clientOptions) return;
     try {
@@ -1941,7 +1946,7 @@ export default function ProjectDetailPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="text-slate-300 block font-semibold mb-1">Azienda cliente</label>
               <Select
@@ -1961,22 +1966,40 @@ export default function ProjectDetailPage({
               </Select>
             </div>
             <div>
-              <label className="text-slate-300 block font-semibold mb-1">Lead collegato</label>
-              <Select
-                value={projectForm.leadId}
-                onChange={(e) => setProjectForm({ ...projectForm, leadId: e.target.value })}
-                className="bg-slate-950 border-slate-700 text-sm w-full"
-              >
-                <option value="">Nessun lead</option>
-                {projectForm.leadId && lead && !(clientOptions?.leads || []).some((l: any) => l.id === projectForm.leadId) && (
-                  <option value={projectForm.leadId}>{lead.companyName}</option>
-                )}
-                {(clientOptions?.leads || []).map((l: any) => (
-                  <option key={l.id} value={l.id}>
-                    {l.companyName || l.contactName || l.id}
-                  </option>
-                ))}
-              </Select>
+              <label className="text-slate-300 block font-semibold mb-1">Persona / prospect collegato</label>
+              {projectForm.leadId ? (
+                <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100">
+                  <span className="min-w-0 flex-1 truncate">
+                    {pickedLeadName ||
+                      (() => {
+                        const l = (clientOptions?.leads || []).find((x: any) => x.id === projectForm.leadId) || (lead?.id === projectForm.leadId ? lead : null);
+                        return l ? l.contactName && l.contactName !== l.companyName ? `${l.contactName} · ${l.companyName}` : l.companyName || l.contactName : 'Contatto collegato';
+                      })()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectForm({ ...projectForm, leadId: '' });
+                      setPickedLeadName(null);
+                    }}
+                    className="shrink-0 text-xs text-slate-400 underline hover:text-white"
+                  >
+                    Cambia
+                  </button>
+                </div>
+              ) : (
+                <ContactPicker
+                  placeholder="Cerca nel CRM o in Google…"
+                  onPick={(c) => {
+                    if (c.leadId) {
+                      setProjectForm({ ...projectForm, leadId: c.leadId });
+                      setPickedLeadName(c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name);
+                    } else if (c.companyId) {
+                      setProjectForm({ ...projectForm, companyId: c.companyId });
+                    }
+                  }}
+                />
+              )}
             </div>
           </div>
 
