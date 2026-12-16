@@ -25,7 +25,8 @@ import {
   Megaphone,
   Calendar,
   Share2,
-  BookUser
+  BookUser,
+  Target,
 } from 'lucide-react';
 import { cn, APP_VERSION } from '@/lib/utils';
 
@@ -36,7 +37,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
   const mainNav = [
     {
-      label: 'Dashboard',
+      label: 'Oggi',
       href: '/crm',
       icon: LayoutDashboard,
       active: pathname === '/crm',
@@ -150,7 +151,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
   const bottomBarItems = [
     {
-      label: 'Dashboard',
+      label: 'Oggi',
       href: '/crm',
       icon: LayoutDashboard,
       active: pathname === '/crm',
@@ -160,19 +161,20 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       label: 'Rubrica',
       href: '/crm/contacts',
       icon: BookUser,
-      active: pathname.startsWith('/crm/contacts') || pathname.startsWith('/crm/companies') || pathname.startsWith('/crm/leads'),
+      active: pathname.startsWith('/crm/contacts') || pathname.startsWith('/crm/companies'),
     },
     {
-      label: 'Progetti',
-      href: '/crm/projects',
-      icon: FolderKanban,
-      active: pathname.startsWith('/crm/projects') || pathname.startsWith('/crm/commesse'),
+      label: 'Prospect',
+      href: '/crm/leads',
+      icon: Target,
+      active: pathname.startsWith('/crm/leads'),
     },
     {
-      label: 'Admin',
-      href: '/crm/team',
-      icon: ShieldCheck,
-      active: pathname.startsWith('/crm/team') || pathname.startsWith('/crm/process-templates'),
+      // Progetti e Admin restano nel menu "Altro" e nei collegamenti rapidi di Oggi
+      label: 'Calendario',
+      href: '/crm/calendar',
+      icon: Calendar,
+      active: pathname.startsWith('/crm/calendar'),
     },
   ];
 

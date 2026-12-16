@@ -11,7 +11,7 @@ import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
 import { useLimitedAccess } from '@/components/crm/AccessContext';
 
 type Kind = 'prospect' | 'partner' | 'cliente';
-type Filter = 'tutti' | Kind | 'senza_telefono';
+type Filter = 'tutti' | Kind | 'senza_telefono' | 'doppioni';
 
 interface Contact {
   id: string;
@@ -87,6 +87,51 @@ function displayPhone(raw: string): string {
   const d = raw.replace(/[^\d+]/g, '');
   if (!d.startsWith('+') && d.startsWith('39') && d.length >= 11) return `+${d}`;
   return d;
+}
+
+const normName = (v: string | null) =>
+  (v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
+/** Schede prospect/partner che sembrano la stessa persona: stesso numero, stessa email o stesso nome e azienda. */
+function findDuplicates(contacts: Contact[]): Array<{ reason: string; items: Contact[] }> {
+  const list = contacts.filter((c) => c.id.startsWith('lead:') && c.leadId);
+  const parent = list.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const reasons = new Map<number, Set<string>>();
+  const byKey = new Map<string, number>();
+  list.forEach((c, i) => {
+    const keys: Array<[string, string]> = [];
+    const d = c.phone ? phoneDigits(c.phone) : '';
+    if (d.length >= 6) keys.push([`p:${d}`, 'stesso numero']);
+    if (c.email) keys.push([`e:${c.email.trim().toLowerCase()}`, 'stessa email']);
+    const n = normName(c.name);
+    if (n) keys.push([`n:${n}|${normName(c.company)}`, 'stesso nome']);
+    for (const [k, why] of keys) {
+      const j = byKey.get(k);
+      if (j === undefined) byKey.set(k, i);
+      else {
+        const a = find(i);
+        const b = find(j);
+        if (a !== b) parent[a] = b;
+        const root = find(i);
+        reasons.set(root, new Set([...(reasons.get(root) || []), ...(reasons.get(a) || []), ...(reasons.get(b) || []), why]));
+      }
+    }
+  });
+  const groups = new Map<number, Contact[]>();
+  list.forEach((c, i) => {
+    const r = find(i);
+    groups.set(r, [...(groups.get(r) || []), c]);
+  });
+  return [...groups.entries()]
+    .filter(([, items]) => items.length > 1)
+    .map(([root, items]) => ({ reason: [...(reasons.get(root) || ['stesso nome'])].join(', '), items }))
+    .sort((a, b) => a.items[0].name.localeCompare(b.items[0].name, 'it'));
 }
 
 function initials(name: string): string {
@@ -246,6 +291,8 @@ export default function RubricaPage() {
     );
   }, [contacts, query]);
 
+  const duplicates = useMemo(() => findDuplicates(contacts), [contacts]);
+
   const counts: Record<Filter, number> = useMemo(
     () => ({
       tutti: searched.length,
@@ -253,13 +300,15 @@ export default function RubricaPage() {
       partner: searched.filter((c) => c.kind === 'partner').length,
       cliente: searched.filter((c) => c.kind === 'cliente').length,
       senza_telefono: searched.filter((c) => !c.phone).length,
+      doppioni: duplicates.length,
     }),
-    [searched]
+    [searched, duplicates]
   );
 
   const visible = useMemo(() => {
     if (filter === 'tutti') return searched;
     if (filter === 'senza_telefono') return searched.filter((c) => !c.phone);
+    if (filter === 'doppioni') return [];
     return searched.filter((c) => c.kind === filter);
   }, [searched, filter]);
 
@@ -305,6 +354,7 @@ export default function RubricaPage() {
     { key: 'partner', label: 'Partner' },
     { key: 'cliente', label: 'Clienti' },
     { key: 'senza_telefono', label: 'Senza telefono' },
+    ...(duplicates.length && !limited ? [{ key: 'doppioni' as Filter, label: 'Doppioni' }] : []),
   ];
 
   return (
@@ -521,7 +571,16 @@ export default function RubricaPage() {
         </div>
       )}
 
-      {loading ? (
+      {filter === 'doppioni' && !loading ? (
+        <DuplicatesView
+          groups={duplicates}
+          onMerged={(text) => {
+            setNotice(text);
+            window.setTimeout(() => setNotice(null), 6000);
+            load(true);
+          }}
+        />
+      ) : loading ? (
         <div className="flex items-center gap-2 py-16 text-slate-300">
           <Loader2 className="h-5 w-5 animate-spin" /> Caricamento rubrica…
         </div>
@@ -618,6 +677,128 @@ export default function RubricaPage() {
         />
       )}
     </div>
+  );
+}
+
+function DuplicatesView({ groups, onMerged }: { groups: Array<{ reason: string; items: Contact[] }>; onMerged: (text: string) => void }) {
+  if (!groups.length) {
+    return <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-300">Nessun doppione: la rubrica è in ordine.</div>;
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-300">
+        Queste schede sembrano la stessa persona. Scegli quella da tenere: chiamate, note, preventivi e documenti delle altre passano lì,
+        i dati mancanti vengono completati e i doppioni spariscono.
+      </p>
+      {groups.map((g) => (
+        <DuplicateGroup key={g.items.map((c) => c.id).join('|')} group={g} onMerged={onMerged} />
+      ))}
+    </div>
+  );
+}
+
+const STATUS_ORDER = ['nuovo', 'arricchito', 'in_contatto', 'qualificato', 'proposta', 'convertito'];
+
+function DuplicateGroup({ group, onMerged }: { group: { reason: string; items: Contact[] }; onMerged: (text: string) => void }) {
+  // Proposta: la scheda più avanti nella trattativa, poi quella con più dati
+  const best = [...group.items].sort(
+    (a, b) =>
+      STATUS_ORDER.indexOf(b.status || '') - STATUS_ORDER.indexOf(a.status || '') ||
+      [b.phone, b.email, b.company, b.city].filter(Boolean).length - [a.phone, a.email, a.company, a.city].filter(Boolean).length
+  )[0];
+  const [keep, setKeep] = useState(best.id);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const kept = group.items.find((c) => c.id === keep)!;
+  const others = group.items.filter((c) => c.id !== keep);
+
+  const merge = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/leads/merge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keepId: kept.leadId, removeIds: others.map((c) => c.leadId) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unione non riuscita');
+      onMerged(`Unite ${group.items.length} schede in ${kept.name}.`);
+    } catch (e: any) {
+      setError(e.message);
+      setBusy(false);
+      setConfirm(false);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-amber-600/40 bg-slate-900 p-3">
+      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-amber-200">
+        {group.items.length} schede · {group.reason}
+      </p>
+      <ul className="space-y-1.5" role="radiogroup" aria-label="Quale scheda tenere">
+        {group.items.map((c) => {
+          const details = [c.company && c.company !== c.name ? c.company : null, c.phone, c.email, c.city].filter(Boolean).join(' · ');
+          return (
+            <li key={c.id}>
+              <label
+                className={cn(
+                  'flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2',
+                  keep === c.id ? 'border-blue-500 bg-blue-500/10' : 'border-slate-800 hover:border-slate-600'
+                )}
+              >
+                <input type="radio" name={`keep-${group.items[0].id}`} checked={keep === c.id} onChange={() => { setKeep(c.id); setConfirm(false); }} className="mt-1" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-slate-50">
+                    {c.name}{' '}
+                    {c.status && STATUS_LABEL[c.status] && <span className="text-xs font-normal text-slate-400">· {STATUS_LABEL[c.status]}</span>}
+                  </span>
+                  {details && <span className="block truncate text-xs text-slate-300">{details}</span>}
+                </span>
+                {keep === c.id ? (
+                  <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[11px] font-semibold text-white">Tieni</span>
+                ) : (
+                  <Link href={c.href} className="shrink-0 text-xs text-slate-400 underline hover:text-white">
+                    Apri
+                  </Link>
+                )}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        {!confirm ? (
+          <button
+            type="button"
+            onClick={() => setConfirm(true)}
+            className="rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+          >
+            Unisci in &ldquo;{kept.name}&rdquo;
+          </button>
+        ) : (
+          <>
+            <span className="text-sm text-amber-100">
+              {others.length === 1 ? 'L’altra scheda verrà cancellata' : `Le altre ${others.length} schede verranno cancellate`} dopo aver spostato tutto. Non si può
+              annullare.
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={merge}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-60"
+            >
+              {busy && <Loader2 className="h-4 w-4 animate-spin" />} Sì, unisci
+            </button>
+            <button type="button" onClick={() => setConfirm(false)} className="rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
+              Annulla
+            </button>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 
