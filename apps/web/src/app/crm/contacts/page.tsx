@@ -2,10 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BookUser, CheckCircle2, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, Search, Sparkles, X } from 'lucide-react';
+import { BookUser, CheckCircle2, ChevronDown, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, Search, Sparkles, UserPlus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { CallLink, CALL_LOGGED_EVENT, logIncomingCall } from '@/components/crm/CallTracker';
+import { CallLink, CALL_LOGGED_EVENT, completePhoneCall, logIncomingCall } from '@/components/crm/CallTracker';
 import { CallsToComplete, PhoneSyncButton } from '@/components/crm/PhoneSync';
+import { QuickAddContact, type CreatedContact } from '@/components/crm/QuickAddContact';
+import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
+import { useLimitedAccess } from '@/components/crm/AccessContext';
 
 type Kind = 'prospect' | 'partner' | 'cliente';
 type Filter = 'tutti' | Kind | 'senza_telefono';
@@ -70,6 +73,13 @@ function phoneDigits(v: string): string {
   return d;
 }
 
+/** Numero leggibile da mettere nel modulo: "393331234567" (il "+" perso nell'indirizzo) torna "+39 …". */
+function displayPhone(raw: string): string {
+  const d = raw.replace(/[^\d+]/g, '');
+  if (!d.startsWith('+') && d.startsWith('39') && d.length >= 11) return `+${d}`;
+  return d;
+}
+
 function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -89,6 +99,13 @@ export default function RubricaPage() {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [picking, setPicking] = useState(false); // "Chiamata ricevuta": tocca chi ti ha chiamato
   const [notice, setNotice] = useState<string | null>(null);
+  const limited = useLimitedAccess();
+  const [addMenu, setAddMenu] = useState(false);
+  const [quickAdd, setQuickAdd] = useState<{ phone: string; endedAt?: string } | null>(null);
+  const [googleOpen, setGoogleOpen] = useState(false);
+  // Chiamata appena finita con un numero che non è nel CRM (aperto da MacroDroid)
+  const [unknownCall, setUnknownCall] = useState<{ phone: string; endedAt: string } | null>(null);
+  const loadedRef = useRef(false);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -97,6 +114,7 @@ export default function RubricaPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Impossibile caricare la rubrica');
       setContacts(data.contacts || []);
+      loadedRef.current = true;
       setError(null);
     } catch (e: any) {
       setError(e.message);
@@ -116,8 +134,46 @@ export default function RubricaPage() {
       }
     };
     window.addEventListener(CALL_LOGGED_EVENT, onLogged);
+    // Ritorno dal collegamento con Google: riapre il pannello
+    if (new URLSearchParams(window.location.search).has('googleContacts')) setGoogleOpen(true);
     return () => window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
   }, [load]);
+
+  const contactsRef = useRef<Contact[]>([]);
+  contactsRef.current = contacts;
+  const isKnownNumber = useCallback((phone: string): boolean | null => {
+    if (!loadedRef.current) return null;
+    const d = phoneDigits(phone);
+    return contactsRef.current.some((c) => c.phone && phoneDigits(c.phone) === d);
+  }, []);
+  const onUnknownNumber = useCallback((phone: string, endedAt: string) => setUnknownCall({ phone: displayPhone(phone), endedAt }), []);
+
+  const partnerOptions = useMemo(
+    () =>
+      contacts
+        .filter((c) => c.kind === 'partner' && c.leadId)
+        .map((c) => ({ id: c.leadId!, companyName: c.company || c.name, contactName: c.company && c.company !== c.name ? c.name : null })),
+    [contacts]
+  );
+
+  const openQuickAdd = (phone = '', endedAt?: string) => {
+    setAddMenu(false);
+    setQuickAdd({ phone, endedAt });
+  };
+
+  const onCreated = (c: CreatedContact) => {
+    const fromCall = quickAdd?.endedAt;
+    setQuickAdd(null);
+    setUnknownCall(null);
+    load(true);
+    if (fromCall) {
+      // Subito la domanda "com'è andata?", già collegata alla scheda nuova
+      completePhoneCall({ leadId: c.leadId, name: c.name, phone: c.phone, direction: c.direction, calledAt: fromCall, durationSeconds: 0 });
+    } else {
+      setNotice(`${c.name} aggiunto alla rubrica.`);
+      window.setTimeout(() => setNotice(null), 5000);
+    }
+  };
 
   const searched = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -205,6 +261,53 @@ export default function RubricaPage() {
         {!picking && (
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <PhoneSyncButton />
+            {!limited && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAddMenu((v) => !v)}
+                  aria-expanded={addMenu}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+                >
+                  <UserPlus className="h-4 w-4" /> Aggiungi <ChevronDown className="h-3.5 w-3.5" />
+                </button>
+                {addMenu && (
+                  <>
+                    <button type="button" aria-label="Chiudi menu" className="fixed inset-0 z-30 cursor-default" onClick={() => setAddMenu(false)} />
+                    <div role="menu" className="absolute right-0 z-40 mt-1.5 w-60 overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-xl">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => openQuickAdd()}
+                        className="flex w-full items-start gap-2.5 px-3.5 py-3 text-left hover:bg-slate-800"
+                      >
+                        <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                        <span>
+                          <span className="block text-sm font-medium text-slate-100">Nuovo contatto</span>
+                          <span className="block text-xs text-slate-400">Scrivi nome e numero</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAddMenu(false);
+                          setGoogleOpen(true);
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-800 px-3.5 py-3 text-left hover:bg-slate-800"
+                      >
+                        <BookUser className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                        <span>
+                          <span className="block text-sm font-medium text-slate-100">Da Google Contatti</span>
+                          <span className="block text-xs text-slate-400">Scegli dalla rubrica del telefono</span>
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           <button
             type="button"
             onClick={startPicking}
@@ -216,7 +319,34 @@ export default function RubricaPage() {
         )}
       </div>
 
-      {!picking && <CallsToComplete />}
+      {!picking && <CallsToComplete isKnownNumber={limited ? undefined : isKnownNumber} onUnknownNumber={limited ? undefined : onUnknownNumber} />}
+
+      {unknownCall && !picking && (
+        <div role="status" className="rounded-xl border border-blue-600/50 bg-blue-950/40 px-3 py-3 text-sm text-blue-50">
+          <div className="flex items-start gap-2">
+            <PhoneMissed className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+            <span className="flex-1">
+              <strong className="tabular-nums">{unknownCall.phone}</strong> non è nel CRM.
+            </span>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-2 pl-6">
+            <button
+              type="button"
+              onClick={() => openQuickAdd(unknownCall.phone, unknownCall.endedAt)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+            >
+              <UserPlus className="h-4 w-4" /> Aggiungilo
+            </button>
+            <button
+              type="button"
+              onClick={() => setUnknownCall(null)}
+              className="rounded-lg border border-slate-700 px-3.5 py-2 text-sm text-slate-200 hover:bg-slate-800"
+            >
+              Non serve
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-4 py-2.5 text-sm text-emerald-100">
@@ -287,6 +417,17 @@ export default function RubricaPage() {
       ) : visible.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-300">
           {query ? `Nessun contatto trovato per “${query}”.` : 'Nessun contatto in questa vista.'}
+          {!picking && !limited && query.trim() && (
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() => (queryIsNumber ? openQuickAdd(displayPhone(typedNumber)) : openQuickAdd())}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-blue-500"
+              >
+                <UserPlus className="h-4 w-4" /> Aggiungi come nuovo contatto
+              </button>
+            </div>
+          )}
           {picking && queryIsNumber && (
             <div className="mt-4">
               <button
@@ -347,12 +488,31 @@ export default function RubricaPage() {
           )}
         </div>
       )}
+
+      <QuickAddContact
+        isOpen={!!quickAdd}
+        onClose={() => setQuickAdd(null)}
+        initialPhone={quickAdd?.phone || ''}
+        fromCall={!!quickAdd?.endedAt}
+        onCreated={onCreated}
+      />
+      {!limited && (
+        <GoogleContactsPanel
+          isOpen={googleOpen}
+          onClose={() => setGoogleOpen(false)}
+          partners={partnerOptions}
+          onImported={() => load(true)}
+          initialTab="import"
+          returnPath="/crm/contacts"
+        />
+      )}
     </div>
   );
 }
 
 function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
-  const sub = [c.role, c.company].filter(Boolean).join(' · ');
+  // Senza azienda il nome della persona fa anche da azienda: non ripeterlo sotto
+  const sub = [c.role, c.company && c.company !== c.name ? c.company : null].filter(Boolean).join(' · ');
   const btn =
     'inline-flex h-9 w-9 items-center justify-center rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white';
   const body = (
@@ -414,7 +574,7 @@ function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
             phone={c.phone}
             leadId={c.leadId}
             companyId={c.companyId}
-            name={c.company ? `${c.name} · ${c.company}` : c.name}
+            name={c.company && c.company !== c.name ? `${c.name} · ${c.company}` : c.name}
             className={cn(btn, 'border-blue-600/60 text-blue-200')}
           >
             <Phone className="h-4 w-4" />

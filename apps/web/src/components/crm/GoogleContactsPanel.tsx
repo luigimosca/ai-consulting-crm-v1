@@ -73,11 +73,17 @@ export function GoogleContactsPanel({
   onClose,
   partners,
   onImported,
+  initialTab = 'sync',
+  returnPath = '/crm/leads',
 }: {
   isOpen: boolean;
   onClose: () => void;
   partners: PartnerOption[];
   onImported: () => void;
+  /** Dalla Rubrica si apre direttamente su "importa". */
+  initialTab?: 'sync' | 'import';
+  /** Pagina su cui tornare dopo il collegamento con Google. */
+  returnPath?: string;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [busy, setBusy] = useState<'sync' | 'disconnect' | 'import' | null>(null);
@@ -101,8 +107,9 @@ export function GoogleContactsPanel({
     if (isOpen) {
       loadStatus();
       setMessage(null);
+      setTab(initialTab);
     }
-  }, [isOpen, loadStatus]);
+  }, [isOpen, loadStatus, initialTab]);
 
   // Mentre la prima sincronizzazione gira in sottofondo, aggiorna lo stato ogni pochi secondi
   useEffect(() => {
@@ -206,7 +213,7 @@ export function GoogleContactsPanel({
       return next;
     });
 
-  const connectHref = `/api/auth/google/contacts?redirect=${encodeURIComponent('/crm/leads?googleContacts=open')}`;
+  const connectHref = `/api/auth/google/contacts?redirect=${encodeURIComponent(`${returnPath}?googleContacts=open`)}`;
   const selectedCount = Object.keys(selected).length;
 
   return (

@@ -78,7 +78,7 @@ function OpenAfterCallHelp({ defaultOpen = false }: { defaultOpen?: boolean }) {
       <div className="mt-2 space-y-2">
         <p>
           Appena finisce una chiamata con un contatto del CRM, si apre da solo il CRM con la domanda &ldquo;com&apos;è
-          andata?&rdquo;. Con i numeri che non sono nel CRM si apre lo stesso, ma senza chiederti niente.
+          andata?&rdquo;. Se il numero non è nel CRM, ti propone di aggiungerlo con il numero già scritto.
         </p>
         <ol className="list-decimal space-y-1.5 pl-5">
           <li>
@@ -91,7 +91,7 @@ function OpenAfterCallHelp({ defaultOpen = false }: { defaultOpen?: boolean }) {
             In <strong>Azioni</strong> aggiungi <em>Apri sito web</em> e incolla questo indirizzo (lascia spenta
             l&apos;opzione &ldquo;HTTP GET&rdquo;, così si apre la pagina):
             <div className="mt-1.5">
-              <CopyField value={`${origin}/crm/contacts?${LAST_CALL_PARAM}=ultima`} />
+              <CopyField value={`${origin}/crm/contacts?${LAST_CALL_PARAM}=ultima&${LAST_NUMBER_PARAM}={call_number}`} />
             </div>
           </li>
           <li>Salva. Questo indirizzo non contiene codici: se lo apri senza essere entrato nel CRM, ti chiede di accedere.</li>
@@ -313,12 +313,25 @@ function minutes(sec: number) {
 
 /** Parametro con cui MacroDroid apre il CRM a fine chiamata: /crm/contacts?esito=ultima */
 export const LAST_CALL_PARAM = 'esito';
+/** Numero della chiamata appena finita, messo da MacroDroid: serve a proporre di aggiungerlo se non è nel CRM. */
+export const LAST_NUMBER_PARAM = 'numero';
 /** Solo le chiamate finite da poco: l'apertura automatica non deve riproporre quelle vecchie. */
 const RECENT_END_MS = 15 * 60 * 1000;
 
-function latestJustEnded(items: ToComplete[]): ToComplete | null {
+/** Solo cifre, senza prefisso italiano. */
+function digitsOnly(v: string): string {
+  let d = v.replace(/\D/g, '');
+  if (d.startsWith('0039')) d = d.slice(4);
+  else if (d.startsWith('39') && d.length >= 11) d = d.slice(2);
+  return d;
+}
+
+function latestJustEnded(items: ToComplete[], number = ''): ToComplete | null {
   const now = Date.now();
+  // Se il telefono ha detto il numero, conta solo la chiamata con quel numero
+  const wanted = number ? digitsOnly(number) : '';
   const recent = items
+    .filter((c) => !wanted || (c.phone && digitsOnly(c.phone) === wanted))
     .map((c) => {
       const start = new Date(c.calledAt).getTime();
       const end = start + (c.durationSeconds || 0) * 1000;
@@ -331,11 +344,22 @@ function latestJustEnded(items: ToComplete[]): ToComplete | null {
 }
 
 /** Elenco delle chiamate arrivate dal telefono a cui manca l'esito. */
-export function CallsToComplete() {
+export function CallsToComplete({
+  isKnownNumber,
+  onUnknownNumber,
+}: {
+  /** true/false se il numero è (o no) nel CRM; null se la rubrica non è ancora caricata. */
+  isKnownNumber?: (phone: string) => boolean | null;
+  /** La chiamata appena finita era con un numero che non è nel CRM. */
+  onUnknownNumber?: (phone: string, endedAt: string) => void;
+} = {}) {
   const [items, setItems] = useState<ToComplete[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   // Letto una volta sola: in sviluppo React esegue l'effetto due volte
   const autoOpenRef = useRef<boolean | null>(null);
+  const numberRef = useRef<string>('');
+  const cbRef = useRef({ isKnownNumber, onUnknownNumber });
+  cbRef.current = { isKnownNumber, onUnknownNumber };
 
   const fetchItems = useCallback(async (): Promise<ToComplete[] | null> => {
     try {
@@ -355,13 +379,20 @@ export function CallsToComplete() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (autoOpenRef.current === null) autoOpenRef.current = params.get(LAST_CALL_PARAM) === 'ultima';
+    if (autoOpenRef.current === null) {
+      autoOpenRef.current = params.get(LAST_CALL_PARAM) === 'ultima';
+      // Numero nascosto o testo di MacroDroid non sostituito: nessun numero
+      const raw = (params.get(LAST_NUMBER_PARAM) || '').replace(/[^\d+]/g, '');
+      numberRef.current = autoOpenRef.current && raw.replace(/\D/g, '').length >= 6 ? raw : '';
+    }
     const autoOpen = autoOpenRef.current;
     let cancelled = false;
 
     if (autoOpen) {
-      // Toglie il parametro: ricaricando la pagina non si riapre
+      const endedAt = new Date().toISOString();
+      // Toglie i parametri: ricaricando la pagina non si riapre
       params.delete(LAST_CALL_PARAM);
+      params.delete(LAST_NUMBER_PARAM);
       const qs = params.toString();
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
       (async () => {
@@ -370,7 +401,15 @@ export function CallsToComplete() {
           const list = await fetchItems();
           if (cancelled) return;
           if (list) setItems(list);
-          const last = list ? latestJustEnded(list) : null;
+          const num = numberRef.current;
+          const { isKnownNumber: known, onUnknownNumber: onUnknown } = cbRef.current;
+          // Un numero che non è nel CRM non arriverà mai: inutile aspettare
+          if (num && onUnknown && known?.(num) === false) {
+            autoOpenRef.current = false;
+            onUnknown(num, endedAt);
+            return;
+          }
+          const last = list ? latestJustEnded(list, num) : null;
           if (last) {
             autoOpenRef.current = false;
             completePhoneCall({ ...last });
@@ -378,8 +417,12 @@ export function CallsToComplete() {
           }
           await new Promise((r) => setTimeout(r, 1500));
         }
-        if (!cancelled) autoOpenRef.current = false;
-        if (!cancelled) setNotice("Nessuna chiamata da completare: il numero non è nel CRM oppure la chiamata ha già l'esito.");
+        if (cancelled) return;
+        autoOpenRef.current = false;
+        const num = numberRef.current;
+        const { isKnownNumber: known, onUnknownNumber: onUnknown } = cbRef.current;
+        if (num && onUnknown && known?.(num) === false) onUnknown(num, endedAt);
+        else setNotice(num ? "Nessuna chiamata da completare: ha già l'esito." : "Nessuna chiamata da completare: il numero non è nel CRM oppure la chiamata ha già l'esito.");
       })();
     } else {
       load();
