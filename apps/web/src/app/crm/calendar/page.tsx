@@ -1559,11 +1559,23 @@ export default function CalendarPage() {
             <div className="p-6 space-y-4">
               <div>
                 <h3 className="text-xl font-bold text-white">{selectedEvent.title}</h3>
-                {selectedEvent.targetName && (
-                  <p className="text-sm text-slate-400 mt-1">
-                    Associato a: <span className="text-white font-medium">{selectedEvent.targetName}</span>
-                  </p>
-                )}
+                {selectedEvent.targetName &&
+                  (selectedEvent.leadId || selectedEvent.companyId ? (
+                    <Link
+                      href={selectedEvent.leadId ? `/crm/leads/${selectedEvent.leadId}` : `/crm/companies/${selectedEvent.companyId}`}
+                      className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-blue-700/50 bg-blue-950/30 px-3 py-2.5 text-sm text-blue-100 hover:bg-blue-900/40"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-[11px] uppercase tracking-wider text-blue-300">Apri la scheda</span>
+                        <span className="block truncate font-semibold text-white">{selectedEvent.targetName}</span>
+                      </span>
+                      <ChevronRight className="h-4 w-4 shrink-0" />
+                    </Link>
+                  ) : (
+                    <p className="text-sm text-slate-400 mt-1">
+                      Associato a: <span className="text-white font-medium">{selectedEvent.targetName}</span>
+                    </p>
+                  ))}
               </div>
 
               <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
