@@ -130,7 +130,11 @@ function moveTodo(t: Todo, date: string) {
   return send(`/api/activities/callbacks/${t.id}`, 'PATCH', { scheduledAt: movedRaw(t, date) });
 }
 
-export function TodayView() {
+type TaskFilter = 'tutti' | 'ritardo' | 'oggi' | 'settimana' | 'avanti' | 'senza';
+
+export function TodayView({ mode = 'oggi' }: { mode?: 'oggi' | 'task' }) {
+  const isTask = mode === 'task';
+  const [filter, setFilter] = useState<TaskFilter>('tutti');
   const [today, setToday] = useState(romeToday());
   const [items, setItems] = useState<Todo[]>([]);
   const [tasksWithoutDate, setTasksWithoutDate] = useState(0);
@@ -249,6 +253,16 @@ export function TodayView() {
   }, [items, today]);
 
   const weekCount = groups.week.reduce((n, [, l]) => n + l.length, 0);
+  // Oggi: solo in ritardo e di oggi. Task: tutto, oppure il gruppo scelto.
+  const show = !isTask
+    ? { late: true, now: true, week: false, later: false, noDate: false }
+    : {
+        late: filter === 'tutti' || filter === 'ritardo',
+        now: filter === 'tutti' || filter === 'oggi',
+        week: filter === 'tutti' || filter === 'settimana',
+        later: filter === 'tutti' || filter === 'avanti',
+        noDate: filter === 'tutti' || filter === 'senza',
+      };
   const longDate = upperFirst(dayFmt(today, { weekday: 'long', day: 'numeric', month: 'long' }));
 
   return (
@@ -256,8 +270,8 @@ export function TodayView() {
     <div className="space-y-5 pb-16">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Oggi</h1>
-          <p className="text-sm text-slate-400">{longDate}</p>
+          <h1 className="text-2xl font-bold text-white">{isTask ? 'Task' : 'Oggi'}</h1>
+          <p className="text-sm text-slate-400">{isTask ? 'Tutte le cose da fare: promemoria, richiami, prossimi passi e compiti dei progetti' : longDate}</p>
         </div>
         {isAdmin && (
           <div role="radiogroup" aria-label="Di chi" className="flex rounded-lg border border-slate-700 p-0.5 text-sm">
@@ -280,6 +294,48 @@ export function TodayView() {
         )}
       </div>
 
+      {isTask && (
+        <>
+          <Link
+            href="/crm/da-fare/nuova"
+            className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-500"
+          >
+            <Plus className="h-4 w-4" /> Nuova attività
+          </Link>
+          {!loading && (
+            <div role="radiogroup" aria-label="Quali" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+              {(
+                [
+                  ['tutti', 'Tutti', items.length],
+                  ['ritardo', 'In ritardo', groups.late.length],
+                  ['oggi', 'Oggi', groups.now.length],
+                  ['settimana', 'Prossimi 7 giorni', weekCount],
+                  ['avanti', 'Più avanti', groups.later.length],
+                  ['senza', 'Senza scadenza', groups.noDate.length],
+                ] as [TaskFilter, string, number][]
+              ).map(([v, label, n]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={filter === v}
+                  onClick={() => setFilter(v)}
+                  className={cn(
+                    'shrink-0 rounded-full border px-3 py-1.5 text-sm',
+                    filter === v ? 'border-blue-500 bg-blue-600 text-white' : 'border-slate-700 text-slate-300 hover:text-white',
+                    v === 'ritardo' && n > 0 && filter !== v && 'border-rose-700 text-rose-200'
+                  )}
+                >
+                  {label} <span className="tabular-nums opacity-80">{n}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {!isTask && (
+      <>
       {/* Collegamenti rapidi alle aree */}
       <nav aria-label="Vai a" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {QUICK_LINKS.map(({ href, label, icon: Icon }) => (
@@ -303,6 +359,8 @@ export function TodayView() {
       )}
 
       <QuickAdd today={today} onAdded={(text) => { setToast({ text }); load(true); }} />
+      </>
+      )}
 
       {toast && (
         <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-emerald-600/50 bg-emerald-950/50 px-4 py-2.5 text-sm text-emerald-100">
@@ -328,9 +386,12 @@ export function TodayView() {
         </div>
       )}
 
-      <CallsToComplete />
-
-      <UpcomingMeetings team={team} today={today} onTodayCount={setMeetingsToday} />
+      {!isTask && (
+        <>
+          <CallsToComplete />
+          <UpcomingMeetings team={team} today={today} onTodayCount={setMeetingsToday} />
+        </>
+      )}
 
       {loading ? (
         <div className="flex items-center gap-2 py-12 text-slate-300">
@@ -338,9 +399,11 @@ export function TodayView() {
         </div>
       ) : (
         <div className="space-y-5">
-          {groups.late.length > 0 && (
+          {!isTask && <h2 className="-mb-2 text-base font-semibold text-white">Da fare</h2>}
+          {show.late && groups.late.length > 0 && (
             <TodoGroup title="In ritardo" tone="rose" items={groups.late} today={today} onDone={done} onMove={move} showOwner={team} showDay />
           )}
+          {show.now && (
           <TodoGroup
             title="Oggi"
             tone="amber"
@@ -351,11 +414,23 @@ export function TodayView() {
             showOwner={team}
             empty={groups.late.length ? 'Per oggi niente altro: smaltisci quelle in ritardo.' : 'Niente in programma per oggi.'}
           />
-          {groups.week.map(([d, list]) => (
+          )}
+          {!isTask && (
+            <Link
+              href="/crm/da-fare"
+              className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-slate-200 hover:border-slate-600"
+            >
+              <span>
+                Tutti i task <span className="text-slate-400">· {weekCount + groups.later.length + groups.noDate.length} nei prossimi giorni o senza data</span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            </Link>
+          )}
+          {show.week && groups.week.map(([d, list]) => (
             <TodoGroup key={d} title={dayLabel(d, today)} tone="slate" items={list} today={today} onDone={done} onMove={move} showOwner={team} />
           ))}
-          {groups.later.length > 0 && (
-            <details className="group rounded-xl">
+          {show.later && groups.later.length > 0 && (
+            <details className="group rounded-xl" open={isTask && filter !== 'tutti' ? true : undefined}>
               <summary className="cursor-pointer list-none text-sm font-semibold text-slate-300 hover:text-white">
                 <ChevronRight className="mr-1 inline h-4 w-4 transition-transform group-open:rotate-90" />
                 Più avanti ({groups.later.length})
@@ -365,8 +440,8 @@ export function TodayView() {
               </div>
             </details>
           )}
-          {groups.noDate.length > 0 && (
-            <details className="group rounded-xl">
+          {show.noDate && groups.noDate.length > 0 && (
+            <details className="group rounded-xl" open={isTask && filter !== 'tutti' ? true : undefined}>
               <summary className="cursor-pointer list-none text-sm font-semibold text-slate-300 hover:text-white">
                 <ChevronRight className="mr-1 inline h-4 w-4 transition-transform group-open:rotate-90" />
                 Senza scadenza ({groups.noDate.length})
@@ -375,7 +450,7 @@ export function TodayView() {
               <TodoGroup title="" tone="slate" items={groups.noDate} today={today} onDone={done} onMove={move} showOwner={team} />
             </details>
           )}
-          {tasksWithoutDate > 0 && (
+          {isTask && filter === 'tutti' && tasksWithoutDate > 0 && (
             <p className="rounded-xl border border-dashed border-slate-700 px-4 py-3 text-sm text-slate-300">
               {tasksWithoutDate === 1 ? '1 compito dei progetti non ha' : `${tasksWithoutDate} compiti dei progetti non hanno`} una scadenza, quindi
               non {tasksWithoutDate === 1 ? 'compare' : 'compaiono'} qui.{' '}

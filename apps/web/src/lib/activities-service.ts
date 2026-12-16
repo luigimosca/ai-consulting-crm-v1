@@ -157,6 +157,8 @@ export interface CreateReminderInput {
   leadId?: string | null;
   companyId?: string | null;
   color?: string | null;
+  /** Assegnato a un altro del team (già verificato dalla route); di default chi lo crea. */
+  assignedUserId?: string | null;
 }
 
 export interface UpdateReminderInput {
@@ -1023,7 +1025,7 @@ export async function createReminder(
 
   const newRem: CrmReminder = {
     id: reminderId,
-    userId: user.userId,
+    userId: input.assignedUserId || user.userId,
     title: input.title,
     description: input.description || null,
     dueDateTime: input.dueDateTime || null,
@@ -1050,6 +1052,7 @@ export async function createReminder(
       dueDateTime: input.dueDateTime,
       priority: input.priority,
       category: input.category,
+      ...(input.assignedUserId && input.assignedUserId !== user.userId ? { assignedTo: input.assignedUserId } : {}),
     },
   });
 

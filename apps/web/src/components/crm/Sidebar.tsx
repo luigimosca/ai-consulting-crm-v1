@@ -26,8 +26,8 @@ import {
   Calendar,
   Share2,
   BookUser,
-  Target,
   Plus,
+  ListChecks,
   UserPlus,
   ListPlus,
   CalendarPlus,
@@ -49,6 +49,12 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       active: pathname === '/crm',
     },
     {
+      label: 'Task',
+      href: '/crm/da-fare',
+      icon: ListChecks,
+      active: pathname.startsWith('/crm/da-fare'),
+    },
+    {
       label: 'Cerca',
       href: '/crm/cerca',
       icon: Search,
@@ -58,7 +64,7 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
 
   // Il "+" in alto: crea al volo, da qualsiasi pagina
   const plusItems = [
-    { label: 'Cosa devi fare', hint: 'Promemoria con data e persona', href: '/crm?nuovo=cosa', icon: ListPlus },
+    { label: 'Nuova attività', hint: 'Cosa fare, quando, per chi', href: '/crm/da-fare/nuova', icon: ListPlus },
     { label: 'Nuovo contatto', hint: 'Nome e numero', href: '/crm/contacts?nuovo=contatto', icon: UserPlus },
     { label: 'Appuntamento', hint: 'Anche con Google Meet', href: '/crm/calendar?nuovo=appuntamento', icon: CalendarPlus },
     { label: 'Registra chiamata', hint: 'Esito di una telefonata', href: '/crm/calendar?nuovo=chiamata', icon: PhoneCall },
@@ -184,10 +190,11 @@ export function Sidebar({ user }: { user?: { name: string; email: string; role: 
       active: pathname.startsWith('/crm/contacts') || pathname.startsWith('/crm/companies'),
     },
     {
-      label: 'Prospect',
-      href: '/crm/leads',
-      icon: Target,
-      active: pathname.startsWith('/crm/leads'),
+      // Prospect resta nel menu e nei collegamenti rapidi di Oggi
+      label: 'Task',
+      href: '/crm/da-fare',
+      icon: ListChecks,
+      active: pathname.startsWith('/crm/da-fare'),
     },
     {
       // Progetti e Admin restano nel menu "Altro" e nei collegamenti rapidi di Oggi

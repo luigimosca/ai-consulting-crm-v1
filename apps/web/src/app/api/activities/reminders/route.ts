@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { listReminders, createReminder } from '@/lib/activities-service';
+import { db, users } from '@ai-crm/db';
+import { eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +51,16 @@ export async function POST(request: Request) {
       );
     }
 
+    // "Assegna a": solo a un utente attivo del team (non a collaboratori con accesso limitato)
+    let assignedUserId: string | null = null;
+    if (typeof body.assignedTo === 'string' && body.assignedTo && body.assignedTo !== user.userId) {
+      const target = db.select().from(users).where(eq(users.id, body.assignedTo)).get() as any;
+      if (!target || target.status === 'inactive' || target.limitedAccess || !['admin', 'operator'].includes(target.role)) {
+        return NextResponse.json({ error: 'Non puoi assegnarlo a questa persona' }, { status: 400 });
+      }
+      assignedUserId = target.id;
+    }
+
     const reminder = await createReminder(
       {
         title: body.title.trim(),
@@ -59,6 +71,7 @@ export async function POST(request: Request) {
         leadId: body.leadId,
         companyId: body.companyId,
         color: body.color,
+        assignedUserId,
       },
       user
     );
