@@ -46,7 +46,8 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith('/crm')) {
     if (!isValidUser) {
       const loginUrl = new URL('/login', request.url);
-      loginUrl.searchParams.set('redirect', pathname);
+      // Conserva anche i parametri (es. ?esito=ultima aperto dal telefono) per tornarci dopo l'accesso
+      loginUrl.searchParams.set('redirect', pathname + request.nextUrl.search);
       return NextResponse.redirect(loginUrl);
     }
   }

@@ -5,7 +5,7 @@
  * Vedi lib/phone-sync.ts per come il CRM riceve le chiamate.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2, PhoneIncoming, PhoneOutgoing, RefreshCw, Smartphone } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { CALL_LOGGED_EVENT, completePhoneCall } from '@/components/crm/CallTracker';
@@ -64,6 +64,40 @@ function CopyField({ value }: { value: string }) {
         {copied ? 'Copiato' : 'Copia'}
       </button>
     </div>
+  );
+}
+
+/** Facoltativo: una seconda macro apre il CRM sull'esito appena finisce una chiamata. */
+function OpenAfterCallHelp({ defaultOpen = false }: { defaultOpen?: boolean }) {
+  const [origin, setOrigin] = useState('');
+  useEffect(() => setOrigin(window.location.origin), []);
+  if (!origin) return null;
+  return (
+    <details open={defaultOpen} className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+      <summary className="cursor-pointer font-semibold text-slate-100">Facoltativo: apri il CRM a fine chiamata</summary>
+      <div className="mt-2 space-y-2">
+        <p>
+          Appena finisce una chiamata con un contatto del CRM, si apre da solo il CRM con la domanda &ldquo;com&apos;è
+          andata?&rdquo;. Con i numeri che non sono nel CRM si apre lo stesso, ma senza chiederti niente.
+        </p>
+        <ol className="list-decimal space-y-1.5 pl-5">
+          <li>
+            In MacroDroid crea una <strong>seconda macro</strong>, per esempio <em>CRM esito</em>.
+          </li>
+          <li>
+            In <strong>Eventi</strong> aggiungi solo <em>Chiamata terminata</em>, con <em>Qualsiasi numero</em>.
+          </li>
+          <li>
+            In <strong>Azioni</strong> aggiungi <em>Apri sito web</em> e incolla questo indirizzo (lascia spenta
+            l&apos;opzione &ldquo;HTTP GET&rdquo;, così si apre la pagina):
+            <div className="mt-1.5">
+              <CopyField value={`${origin}/crm/contacts?${LAST_CALL_PARAM}=ultima`} />
+            </div>
+          </li>
+          <li>Salva. Questo indirizzo non contiene codici: se lo apri senza essere entrato nel CRM, ti chiede di accedere.</li>
+        </ol>
+      </div>
+    </details>
   );
 }
 
@@ -172,7 +206,7 @@ export function PhoneSyncButton() {
                   Sul telefono installa <strong>MacroDroid</strong> dal Play Store e aprilo.
                 </li>
                 <li>
-                  Tocca <em>Aggiungi macro</em>. Negli <strong>attivatori</strong> (Triggers), sezione <em>Chiamate</em>,
+                  Tocca <em>Aggiungi macro</em>. Nella sezione <strong>Eventi</strong>, tra quelli delle chiamate,
                   aggiungi questi quattro, ognuno con <em>Qualsiasi numero</em>:
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-200">
                     {TRIGGERS.map((t) => (
@@ -182,7 +216,7 @@ export function PhoneSyncButton() {
                   <span className="text-xs text-slate-400">Concedi i permessi che il telefono ti chiede.</span>
                 </li>
                 <li>
-                  Nelle <strong>azioni</strong> (Actions) aggiungi <em>Richiesta HTTP</em> (HTTP Request), metodo{' '}
+                  Nella sezione <strong>Azioni</strong> aggiungi <em>Richiesta HTTP</em> (HTTP Request), metodo{' '}
                   <strong>GET</strong>, e nel campo URL incolla questo indirizzo:
                   <div className="mt-1.5">
                     <CopyField value={url} />
@@ -204,6 +238,7 @@ export function PhoneSyncButton() {
                 Per provare: fai o ricevi una chiamata, poi riapri questa finestra. Sotto &ldquo;Ultimo segnale&rdquo;
                 vedrai se il telefono ha parlato con il CRM.
               </p>
+              <OpenAfterCallHelp />
             </div>
           ) : (
             <div className="space-y-3">
@@ -253,6 +288,7 @@ export function PhoneSyncButton() {
                   </button>
                 )}
               </div>
+              {enabled && <OpenAfterCallHelp />}
             </div>
           )}
         </div>
@@ -275,36 +311,111 @@ function minutes(sec: number) {
   return sec < 60 ? `${sec} s` : `${Math.round(sec / 60)} min`;
 }
 
+/** Parametro con cui MacroDroid apre il CRM a fine chiamata: /crm/contacts?esito=ultima */
+export const LAST_CALL_PARAM = 'esito';
+/** Solo le chiamate finite da poco: l'apertura automatica non deve riproporre quelle vecchie. */
+const RECENT_END_MS = 15 * 60 * 1000;
+
+function latestJustEnded(items: ToComplete[]): ToComplete | null {
+  const now = Date.now();
+  const recent = items
+    .map((c) => {
+      const start = new Date(c.calledAt).getTime();
+      const end = start + (c.durationSeconds || 0) * 1000;
+      // una fine nel futuro vuol dire durata non misurata (scritta a parte): conta l'inizio
+      return { c, start, end: end > now ? start : end };
+    })
+    .filter((x) => now - x.end <= RECENT_END_MS)
+    .sort((a, b) => b.end - a.end || b.start - a.start);
+  return recent[0]?.c || null;
+}
+
 /** Elenco delle chiamate arrivate dal telefono a cui manca l'esito. */
 export function CallsToComplete() {
   const [items, setItems] = useState<ToComplete[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Letto una volta sola: in sviluppo React esegue l'effetto due volte
+  const autoOpenRef = useRef<boolean | null>(null);
 
-  const load = useCallback(async () => {
+  const fetchItems = useCallback(async (): Promise<ToComplete[] | null> => {
     try {
       const res = await fetch('/api/integrations/phone-sync', { cache: 'no-store' });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = await res.json();
-      setItems(Array.isArray(data.toComplete) ? data.toComplete : []);
+      return Array.isArray(data.toComplete) ? data.toComplete : [];
     } catch {
-      // elenco facoltativo: se non arriva non si mostra
+      return null; // elenco facoltativo: se non arriva non si mostra
     }
   }, []);
 
+  const load = useCallback(async () => {
+    const list = await fetchItems();
+    if (list) setItems(list);
+  }, [fetchItems]);
+
   useEffect(() => {
-    load();
+    const params = new URLSearchParams(window.location.search);
+    if (autoOpenRef.current === null) autoOpenRef.current = params.get(LAST_CALL_PARAM) === 'ultima';
+    const autoOpen = autoOpenRef.current;
+    let cancelled = false;
+
+    if (autoOpen) {
+      // Toglie il parametro: ricaricando la pagina non si riapre
+      params.delete(LAST_CALL_PARAM);
+      const qs = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+      (async () => {
+        // Il telefono avvisa il CRM e apre la pagina quasi insieme: aspetta qualche secondo che la chiamata arrivi
+        for (let i = 0; i < 6 && !cancelled; i++) {
+          const list = await fetchItems();
+          if (cancelled) return;
+          if (list) setItems(list);
+          const last = list ? latestJustEnded(list) : null;
+          if (last) {
+            autoOpenRef.current = false;
+            completePhoneCall({ ...last });
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+        if (!cancelled) autoOpenRef.current = false;
+        if (!cancelled) setNotice("Nessuna chiamata da completare: il numero non è nel CRM oppure la chiamata ha già l'esito.");
+      })();
+    } else {
+      load();
+    }
+
     const onLogged = () => load();
     const onVisible = () => document.visibilityState === 'visible' && load();
     window.addEventListener(CALL_LOGGED_EVENT, onLogged);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      cancelled = true;
       window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load]);
+  }, [load, fetchItems]);
 
-  if (items.length === 0) return null;
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 8000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  const noticeBox = notice ? (
+    <div role="status" className="flex items-start justify-between gap-3 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-300">
+      <span>{notice}</span>
+      <button type="button" onClick={() => setNotice(null)} className="shrink-0 text-xs font-semibold text-slate-400 hover:text-white">
+        Chiudi
+      </button>
+    </div>
+  ) : null;
+
+  if (items.length === 0) return noticeBox;
   return (
-    <section className="rounded-xl border border-amber-600/40 bg-amber-950/30 p-3">
+    <>
+      {noticeBox}
+      <section className="rounded-xl border border-amber-600/40 bg-amber-950/30 p-3">
       <h2 className="mb-2 text-sm font-semibold text-amber-100">
         {items.length === 1 ? '1 chiamata dal telefono' : `${items.length} chiamate dal telefono`}: com&apos;è andata?
       </h2>
@@ -333,7 +444,8 @@ export function CallsToComplete() {
           </li>
         ))}
       </ul>
-    </section>
+      </section>
+    </>
   );
 }
 
