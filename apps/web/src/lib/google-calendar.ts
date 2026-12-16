@@ -13,8 +13,9 @@ import type { GoogleCalendarConnection } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { GOOGLE_CALENDAR_SCOPE, getGoogleConfig } from './google-oauth';
 
-const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+// Sostituibili con GOOGLE_CALENDAR_API_BASE / GOOGLE_OAUTH_TOKEN_URL solo nei test (server finto)
+const CALENDAR_API = (process.env.GOOGLE_CALENDAR_API_BASE || 'https://www.googleapis.com/calendar/v3').replace(/\/+$/, '');
+const TOKEN_URL = process.env.GOOGLE_OAUTH_TOKEN_URL || 'https://oauth2.googleapis.com/token';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -495,4 +496,89 @@ export function parseGoogleSyncOptions(value: unknown): GoogleSyncOptions | unde
     ...(typeof v.createMeet === 'boolean' ? { createMeet: v.createMeet } : {}),
     ...(typeof v.notifyAttendees === 'boolean' ? { notifyAttendees: v.notifyAttendees } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Google event -> CRM appointment (collegamento a una scheda)
+// ---------------------------------------------------------------------------
+
+interface GoogleApiEventFull extends GoogleApiEvent {
+  description?: string;
+  attendees?: Array<{ email?: string; displayName?: string; self?: boolean; organizer?: boolean; resource?: boolean }>;
+}
+
+/**
+ * Trasforma un evento del Google Calendar dell'utente in un appuntamento del CRM
+ * collegato a una scheda. L'evento Google resta lo stesso (stesso link Meet, stessi
+ * invitati): gli si aggiunge solo il riferimento all'appuntamento, senza inviare email.
+ */
+export async function linkGoogleEventToCrm(
+  userId: string,
+  googleEventId: string,
+  target: { leadId: string | null; companyId: string | null }
+): Promise<{ appointmentId: string; alreadyLinked: boolean }> {
+  const existing = db.select({ id: crmAppointments.id }).from(crmAppointments).where(eq(crmAppointments.googleEventId, googleEventId)).get();
+  if (existing) {
+    db.update(crmAppointments)
+      .set({ leadId: target.leadId, companyId: target.leadId ? null : target.companyId, updatedAt: new Date().toISOString() })
+      .where(eq(crmAppointments.id, existing.id))
+      .run();
+    return { appointmentId: existing.id, alreadyLinked: true };
+  }
+
+  const conn = getActiveConnection(userId);
+  if (!conn) throw new GoogleCalendarError('Google Calendar non collegato');
+  const path = `${calendarPath(conn)}/events/${encodeURIComponent(googleEventId)}`;
+  const res = await calendarFetch(conn, path);
+  if (!res.ok) throw new GoogleCalendarError(res.status === 404 ? 'Evento non trovato su Google' : await googleErrorMessage(res), res.status);
+  const ev = (await res.json()) as GoogleApiEventFull;
+  if (ev.status === 'cancelled') throw new GoogleCalendarError('Evento annullato su Google', 410);
+  const start = ev.start?.dateTime || (ev.start?.date ? allDayToIso(ev.start.date) : null);
+  const end = ev.end?.dateTime || (ev.start?.date ? allDayToIso(ev.start.date) : null);
+  if (!start || !end) throw new GoogleCalendarError('Evento Google senza data', 422);
+
+  const attendees = (ev.attendees || [])
+    .filter((a) => a.email && !a.self && !a.resource)
+    .map((a) => ({ name: a.displayName || a.email, email: (a.email || '').toLowerCase() }));
+  const meetingUrl = ev.hangoutLink || null;
+  const now = new Date().toISOString();
+  const id = `appt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+
+  db.insert(crmAppointments)
+    .values({
+      id,
+      leadId: target.leadId,
+      companyId: target.leadId ? null : target.companyId,
+      title: ev.summary || '(senza titolo)',
+      description: ev.description || null,
+      appointmentType: meetingUrl ? 'discovery_call' : ev.location ? 'in_person_meeting' : 'other',
+      status: 'scheduled',
+      scheduledStartTime: new Date(start).toISOString(),
+      scheduledEndTime: new Date(end).toISOString(),
+      locationType: meetingUrl ? 'video_call' : ev.location ? 'client_office' : 'other',
+      meetingUrl,
+      meetingAddress: ev.location || null,
+      organizerUserId: userId,
+      attendeesJson: JSON.stringify(attendees),
+      googleEventId,
+      googleSyncStatus: 'synced',
+      googleSyncError: null,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  // Segno l'evento Google come copia di questo appuntamento (così non compare due volte). Nessuna email.
+  try {
+    const patch = await calendarFetch(conn, `${path}?sendUpdates=none`, {
+      method: 'PATCH',
+      body: JSON.stringify({ extendedProperties: { private: { ...(ev.extendedProperties?.private || {}), crmAppointmentId: id } } }),
+    });
+    if (!patch.ok) throw new GoogleCalendarError(await googleErrorMessage(patch), patch.status);
+  } catch (err) {
+    // L'appuntamento esiste comunque: al massimo nel calendario si vede anche la copia Google
+    const error = err instanceof Error ? err.message : 'Errore Google Calendar';
+    setSyncState(id, { googleSyncStatus: 'error', googleSyncError: error });
+  }
+  return { appointmentId: id, alreadyLinked: false };
 }
