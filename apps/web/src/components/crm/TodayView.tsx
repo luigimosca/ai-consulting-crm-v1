@@ -28,6 +28,10 @@ import { cn } from '@/lib/utils';
 import { addDays, nextMonday, romeToday } from '@/components/crm/LeadPipeline';
 import { CallLink, CALL_LOGGED_EVENT } from '@/components/crm/CallTracker';
 import { CallsToComplete } from '@/components/crm/PhoneSync';
+import { ContactPicker, type PickedContact } from '@/components/crm/ContactPicker';
+
+/** Collega un contatto a una cosa da fare già salvata (passato alle righe senza ripeterlo ovunque). */
+const LinkContext = React.createContext<(t: Todo, c: PickedContact) => Promise<void>>(async () => {});
 
 type Kind = 'next_step' | 'callback' | 'reminder' | 'task';
 
@@ -57,14 +61,7 @@ interface Appointment {
   companyName?: string | null;
 }
 
-interface ContactOption {
-  id: string;
-  name: string;
-  company: string | null;
-  leadId: string | null;
-  companyId: string | null;
-}
-
+type ContactOption = PickedContact;
 const KIND: Record<Kind, { label: string; cls: string }> = {
   next_step: { label: 'Prossimo passo', cls: 'border-blue-500/40 bg-blue-500/10 text-blue-200' },
   callback: { label: 'Richiamo', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' },
@@ -219,6 +216,15 @@ export function TodayView() {
       t.kind === 'next_step' && t.href ? t.href : undefined
     );
   const move = (t: Todo, date: string) => act(t, () => moveTodo(t, date), `Spostato a ${dayLabel(date, today).toLowerCase()}: ${t.title}`);
+  const linkContact = async (t: Todo, c: PickedContact) => {
+    try {
+      await send(`/api/activities/reminders/${t.id}`, 'PATCH', { leadId: c.leadId, companyId: c.leadId ? null : c.companyId, category: 'followup' });
+      setToast({ text: `Collegato a ${c.name}: ${t.title}` });
+      load(true);
+    } catch (e: any) {
+      setError(`${t.title}: ${e.message}`);
+    }
+  };
 
   const groups = useMemo(() => {
     const in7 = addDays(today, 7);
@@ -241,6 +247,7 @@ export function TodayView() {
   const longDate = upperFirst(dayFmt(today, { weekday: 'long', day: 'numeric', month: 'long' }));
 
   return (
+    <LinkContext.Provider value={linkContact}>
     <div className="space-y-5 pb-16">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -399,6 +406,7 @@ export function TodayView() {
         </div>
       )}
     </div>
+    </LinkContext.Provider>
   );
 }
 
@@ -478,6 +486,9 @@ function TodoRow({
   showOwner?: boolean;
 }) {
   const [menu, setMenu] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const link = React.useContext(LinkContext);
+  const canLink = t.kind === 'reminder' && !t.leadId && !t.companyId;
   const late = t.dueDate && t.dueDate < today ? daysLate(t.dueDate, today) : 0;
   const options = [
     { label: 'Domani', date: addDays(today, 1) },
@@ -486,7 +497,7 @@ function TodoRow({
     { label: 'Tra una settimana', date: addDays(today, 7) },
   ];
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
+    <li className="flex flex-wrap items-start gap-3 px-3 py-2.5">
       <button
         type="button"
         onClick={() => onDone(t)}
@@ -518,6 +529,11 @@ function TodoRow({
             showDay && t.dueDate && <span className="text-slate-400">{dayLabel(t.dueDate, today)}</span>
           )}
           {showOwner && t.ownerName && <span className="text-slate-500">· {t.ownerName}</span>}
+          {canLink && !linking && (
+            <button type="button" onClick={() => setLinking(true)} className="font-medium text-blue-300 underline-offset-2 hover:text-white hover:underline">
+              + Collega contatto
+            </button>
+          )}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -578,6 +594,25 @@ function TodoRow({
           )}
         </div>
       </div>
+      {linking && (
+        <div className="basis-full pl-9">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <ContactPicker
+                autoFocus
+                placeholder="Chi è? Cerca nel CRM o in Google…"
+                onPick={async (c) => {
+                  setLinking(false);
+                  await link(t, c);
+                }}
+              />
+            </div>
+            <button type="button" onClick={() => setLinking(false)} aria-label="Annulla" className="mt-2 text-slate-400 hover:text-white">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -588,28 +623,12 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: (text: string) =
   const [date, setDate] = useState(today);
   const [time, setTime] = useState('');
   const [who, setWho] = useState<ContactOption | null>(null);
-  const [whoQuery, setWhoQuery] = useState('');
-  const [contacts, setContacts] = useState<ContactOption[] | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => setDate((d) => (d < today ? today : d)), [today]);
-
-  const loadContacts = () => {
-    if (contacts) return;
-    fetch('/api/contacts', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : { contacts: [] }))
-      .then((d) => setContacts(d.contacts || []))
-      .catch(() => setContacts([]));
-  };
-
-  const matches = useMemo(() => {
-    const q = whoQuery.trim().toLowerCase();
-    if (!q || !contacts) return [];
-    return contacts.filter((c) => [c.name, c.company].some((v) => v && v.toLowerCase().includes(q))).slice(0, 6);
-  }, [whoQuery, contacts]);
 
   const chips = [
     { label: 'Oggi', d: today },
@@ -645,7 +664,6 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: (text: string) =
       setTitle('');
       setTime('');
       setWho(null);
-      setWhoQuery('');
       setOpen(false);
       setDate(today);
     } catch (err: any) {
@@ -721,35 +739,7 @@ function QuickAdd({ today, onAdded }: { today: string; onAdded: (text: string) =
                 </button>
               </div>
             ) : (
-              <>
-                <input
-                  value={whoQuery}
-                  onChange={(e) => setWhoQuery(e.target.value)}
-                  onFocus={loadContacts}
-                  placeholder="Per chi? (facoltativo) Cerca un contatto…"
-                  aria-label="Collega a un contatto"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none sm:text-sm"
-                />
-                {matches.length > 0 && (
-                  <ul className="absolute z-30 mt-1 w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-xl">
-                    {matches.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setWho(c);
-                            setWhoQuery('');
-                          }}
-                          className="w-full px-3 py-2 text-left text-sm text-slate-100 hover:bg-slate-800"
-                        >
-                          {c.name}
-                          {c.company && c.company !== c.name && <span className="text-slate-400"> · {c.company}</span>}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
+              <ContactPicker onPick={setWho} />
             )}
           </div>
           {error && <p className="text-xs text-rose-300">{error}</p>}
