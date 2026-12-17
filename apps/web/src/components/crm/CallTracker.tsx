@@ -271,7 +271,9 @@ function CallSummaryDialog({
   onClose: () => void;
 }) {
   const today = romeToday();
-  const inbound = call.direction === 'inbound';
+  // Chi ha chiamato si può correggere qui: il telefono non sempre lo dice
+  const [direction, setDirection] = useState<'inbound' | 'outbound'>(call.direction === 'inbound' ? 'inbound' : 'outbound');
+  const inbound = direction === 'inbound';
   const outcomes = inbound ? CALL_OUTCOMES.filter((o) => INBOUND_OUTCOMES.includes(o.value)) : CALL_OUTCOMES;
   const [outcome, setOutcome] = useState('');
   const [minutes, setMinutes] = useState<string>('');
@@ -362,12 +364,40 @@ function CallSummaryDialog({
   };
 
   return (
-    <Dialog isOpen onClose={onClose} title={inbound ? `Chiamata ricevuta da ${call.name}` : `Com'è andata con ${call.name}?`}>
+    <Dialog isOpen onClose={onClose} title={`Com'è andata con ${call.name}?`}>
       <form onSubmit={save} className="space-y-4 pt-1">
-        {inbound ? (
+        {!live && (
+          <div role="radiogroup" aria-label="Chi ha chiamato" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 text-sm">
+            {(
+              [
+                { key: 'outbound', label: 'Ho chiamato io' },
+                { key: 'inbound', label: 'Mi ha chiamato' },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.key}
+                type="button"
+                role="radio"
+                aria-checked={direction === d.key}
+                onClick={() => {
+                  setDirection(d.key);
+                  if (d.key === 'inbound' && outcome && !INBOUND_OUTCOMES.includes(outcome)) setOutcome('');
+                }}
+                className={
+                  direction === d.key
+                    ? 'rounded-lg bg-slate-700 py-1.5 font-semibold text-white'
+                    : 'rounded-lg py-1.5 text-slate-400 hover:text-white'
+                }
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!live ? (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-              <PhoneIncoming className="h-4 w-4 text-emerald-400" />
+              {inbound ? <PhoneIncoming className="h-4 w-4 text-emerald-400" /> : <Phone className="h-4 w-4 text-emerald-400" />}
               {call.phone && <span className="font-mono">{call.phone}</span>}
               {call.phone && <span className="text-slate-500">·</span>}
               <span>
