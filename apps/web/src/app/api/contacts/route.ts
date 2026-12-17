@@ -7,7 +7,7 @@ import { getAccessScope } from '@/lib/access-scope';
 
 export const dynamic = 'force-dynamic';
 
-type Kind = 'prospect' | 'partner' | 'cliente';
+type Kind = 'prospect' | 'partner' | 'cliente' | 'professionista';
 
 export interface RubricaContact {
   id: string;
@@ -64,7 +64,7 @@ export async function GET() {
   };
 
   const kindOfLead = (l: typeof allLeads[number]): Kind =>
-    l.leadType === 'partner' ? 'partner' : l.status === 'convertito' ? 'cliente' : 'prospect';
+    l.leadType === 'partner' ? 'partner' : l.leadType === 'professionista' ? 'professionista' : l.status === 'convertito' ? 'cliente' : 'prospect';
 
   // 1. Prospect e partner (referente principale)
   for (const l of allLeads) {

@@ -10,7 +10,7 @@ import { QuickAddContact, type CreatedContact } from '@/components/crm/QuickAddC
 import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
 import { useLimitedAccess } from '@/components/crm/AccessContext';
 
-type Kind = 'prospect' | 'partner' | 'cliente';
+type Kind = 'prospect' | 'partner' | 'cliente' | 'professionista';
 type Filter = 'tutti' | Kind | 'senza_telefono' | 'doppioni';
 
 interface Contact {
@@ -30,11 +30,12 @@ interface Contact {
   inGoogle: boolean;
 }
 
-const KIND_LABEL: Record<Kind, string> = { prospect: 'Prospect', partner: 'Partner', cliente: 'Cliente' };
+const KIND_LABEL: Record<Kind, string> = { prospect: 'Prospect', partner: 'Partner', cliente: 'Cliente', professionista: 'Professionista' };
 const KIND_CLASS: Record<Kind, string> = {
   prospect: 'bg-blue-500/15 text-blue-200 border-blue-500/30',
   partner: 'bg-violet-500/15 text-violet-200 border-violet-500/30',
   cliente: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
+  professionista: 'bg-amber-500/15 text-amber-200 border-amber-500/30',
 };
 const STATUS_LABEL: Record<string, string> = {
   nuovo: 'nuovo',
@@ -328,6 +329,7 @@ export default function RubricaPage() {
       prospect: searched.filter((c) => c.kind === 'prospect').length,
       partner: searched.filter((c) => c.kind === 'partner').length,
       cliente: searched.filter((c) => c.kind === 'cliente').length,
+      professionista: searched.filter((c) => c.kind === 'professionista').length,
       senza_telefono: searched.filter((c) => !c.phone).length,
       doppioni: duplicates.length,
     }),
@@ -382,6 +384,7 @@ export default function RubricaPage() {
     { key: 'prospect', label: 'Prospect' },
     { key: 'partner', label: 'Partner' },
     { key: 'cliente', label: 'Clienti' },
+    { key: 'professionista', label: 'Professionisti' },
     { key: 'senza_telefono', label: 'Senza telefono' },
     ...(duplicates.length && !limited ? [{ key: 'doppioni' as Filter, label: 'Doppioni' }] : []),
   ];
@@ -846,7 +849,7 @@ function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
           aria-hidden
           className={cn(
             'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
-            c.kind === 'partner' ? 'bg-violet-600/30 text-violet-100' : c.kind === 'cliente' ? 'bg-emerald-600/30 text-emerald-100' : 'bg-blue-600/30 text-blue-100'
+            c.kind === 'partner' ? 'bg-violet-600/30 text-violet-100' : c.kind === 'professionista' ? 'bg-amber-600/30 text-amber-100' : c.kind === 'cliente' ? 'bg-emerald-600/30 text-emerald-100' : 'bg-blue-600/30 text-blue-100'
           )}
         >
           {initials(c.name) || '?'}

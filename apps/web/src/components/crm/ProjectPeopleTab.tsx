@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarClock, CheckSquare, ExternalLink, Loader2, Phone, PhoneIncoming, Plus, RotateCcw, Trash2, Users, Video, X } from 'lucide-react';
 import { ContactPicker, type PickedContact } from '@/components/crm/ContactPicker';
+import { QuickAddContact } from '@/components/crm/QuickAddContact';
 import { CallLink, CALL_LOGGED_EVENT, callOutcomeLabel } from '@/components/crm/CallTracker';
 import { cn } from '@/lib/utils';
 
@@ -91,6 +92,7 @@ export function ProjectPeopleTab({ projectId, canEdit }: { projectId: string; ca
   const [editing, setEditing] = useState<string | null>(null);
   const [editRole, setEditRole] = useState('');
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadPeople = useCallback(async () => {
@@ -191,7 +193,16 @@ export function ProjectPeopleTab({ projectId, canEdit }: { projectId: string; ca
               </button>
             </div>
             {adding === 'open' ? (
-              <ContactPicker autoFocus placeholder="Cerca persona o azienda (CRM e Google)…" onPick={(c) => setAdding(c)} />
+              <>
+                <ContactPicker autoFocus placeholder="Cerca persona o azienda (CRM e Google)…" onPick={(c) => setAdding(c)} />
+                <button
+                  type="button"
+                  onClick={() => setCreating(true)}
+                  className="inline-flex items-center gap-1 text-sm font-medium text-blue-300 hover:text-blue-200"
+                >
+                  <Plus className="h-4 w-4" /> Non c’è? Crea una nuova persona
+                </button>
+              </>
             ) : (
               <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm">
                 <span className="truncate text-white">
@@ -304,6 +315,21 @@ export function ProjectPeopleTab({ projectId, canEdit }: { projectId: string; ca
           </ul>
         )}
       </section>
+
+      <QuickAddContact
+        isOpen={creating}
+        initialType="professionista"
+        requireContact={false}
+        onClose={() => setCreating(false)}
+        onCreated={(c) => {
+          setCreating(false);
+          setAdding({ id: `lead:${c.leadId}`, name: c.name, company: null, leadId: c.leadId, companyId: null } as PickedContact);
+        }}
+        onUseExisting={(c) => {
+          setCreating(false);
+          setAdding({ id: `lead:${c.leadId}`, name: c.name, company: null, leadId: c.leadId, companyId: null } as PickedContact);
+        }}
+      />
 
       {/* Storico */}
       <section className="rounded-2xl border border-slate-800 bg-slate-900 p-4">

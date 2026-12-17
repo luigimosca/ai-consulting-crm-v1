@@ -100,7 +100,7 @@ export interface PipelineLead {
   createdAt: string;
   quotesCount?: number;
   openQuotesValue?: number;
-  leadType?: 'prospect' | 'partner';
+  leadType?: 'prospect' | 'partner' | 'professionista';
   referredByLeadId?: string | null;
   referredByName?: string | null;
   referredByContact?: string | null;

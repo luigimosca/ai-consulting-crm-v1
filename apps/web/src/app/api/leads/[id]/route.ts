@@ -164,7 +164,7 @@ export async function PATCH(
     if (body.lostReason !== undefined) updates.lostReason = clean(body.lostReason);
     if (body.lastContactAt !== undefined) updates.lastContactAt = clean(body.lastContactAt);
     if (body.leadType !== undefined) {
-      if (!['prospect', 'partner'].includes(body.leadType)) {
+      if (!['prospect', 'partner', 'professionista'].includes(body.leadType)) {
         return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 });
       }
       updates.leadType = body.leadType;

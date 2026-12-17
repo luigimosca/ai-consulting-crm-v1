@@ -50,7 +50,7 @@ export const leads = sqliteTable('leads', {
   lostReason: text('lost_reason'),
   lastContactAt: text('last_contact_at'),
   // 'partner' = chi ci porta clienti (agenzie, consulenti): non è una vendita da chiudere
-  leadType: text('lead_type', { enum: ['prospect', 'partner'] }).notNull().default('prospect'),
+  leadType: text('lead_type', { enum: ['prospect', 'partner', 'professionista'] }).notNull().default('prospect'),
   // Prospect segnalato da un partner (o da un altro lead)
   referredByLeadId: text('referred_by_lead_id'),
   phone: text('phone'),

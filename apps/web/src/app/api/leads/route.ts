@@ -206,8 +206,12 @@ export async function POST(request: Request) {
       .where(eq(leads.companyName, companyName))
       .all();
 
+    const person = typeof contactName === 'string' ? contactName.trim().toLowerCase() : '';
     const matchedLead = existing.find(
-      (l) => (!city || !l.city || l.city.toLowerCase() === city.toLowerCase())
+      (l) =>
+        (!city || !l.city || l.city.toLowerCase() === city.toLowerCase()) &&
+        // Stesso studio/azienda ma un'altra persona (es. due avvocati dello stesso studio): non è un doppione
+        (!person || (l.contactName || '').trim().toLowerCase() === person)
     );
 
     if (matchedLead) {
@@ -219,7 +223,7 @@ export async function POST(request: Request) {
       });
     }
 
-    if (leadType !== undefined && !['prospect', 'partner'].includes(leadType)) {
+    if (leadType !== undefined && !['prospect', 'partner', 'professionista'].includes(leadType)) {
       return NextResponse.json({ error: 'Tipo non valido' }, { status: 400 });
     }
     if (referredByLeadId && !db.select({ id: leads.id }).from(leads).where(eq(leads.id, referredByLeadId)).get()) {
@@ -243,7 +247,7 @@ export async function POST(request: Request) {
       companyName,
       website: website || null,
       source: (referredByLeadId && !body.source ? 'referral' : source) as 'sito' | 'maps' | 'directory' | 'referral',
-      leadType: (leadType || 'prospect') as 'prospect' | 'partner',
+      leadType: (leadType || 'prospect') as 'prospect' | 'partner' | 'professionista',
       referredByLeadId: referredByLeadId || null,
       sector: sector as any,
       score: scoreResult.total,

@@ -17,7 +17,14 @@ export interface PanelTask {
   assignments?: Array<{ userId: string; userName?: string | null }>;
   sortOrder?: number | null;
   createdAt?: string;
+  /** Persona esterna che deve farlo (avvocato, affittuario…) */
+  leadId?: string | null;
+  companyId?: string | null;
 }
+
+export type ProjectPersonOption = { key: string; name: string; role: string | null };
+export const personKeyOf = (t: { leadId?: string | null; companyId?: string | null }) =>
+  t.leadId ? `l:${t.leadId}` : t.companyId ? `c:${t.companyId}` : '';
 
 export const TASK_STATUS_OPTIONS = [
   { value: 'da_fare', label: 'Da fare' },
@@ -102,7 +109,9 @@ export function ProjectTasksPanel({
   onEditTask,
   onDeleteTask,
   onError,
+  people = [],
 }: {
+  people?: ProjectPersonOption[];
   projectId: string;
   tasks: PanelTask[];
   milestones: Array<{ id: string; title: string; dueDate?: string | null }>;
@@ -344,6 +353,15 @@ export function ProjectTasksPanel({
                           {t.isBlocked && !done && <Lock className="inline h-3.5 w-3.5 mr-1 text-rose-300" aria-label="bloccata" />}
                           {displayTitle(t)}
                         </div>
+                        {(() => {
+                          const who = people.find((p) => p.key === personKeyOf(t));
+                          return who ? (
+                            <div className="mt-0.5 text-xs text-amber-200">
+                              Lo fa: {who.name}
+                              {who.role && <span className="text-amber-200/70"> · {who.role}</span>}
+                            </div>
+                          ) : null;
+                        })()}
                         {(t.description || checklistTotal > 0) && (
                           <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-300">
                             {checklistTotal > 0 && (

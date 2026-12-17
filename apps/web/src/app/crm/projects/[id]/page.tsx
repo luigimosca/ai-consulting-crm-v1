@@ -50,7 +50,7 @@ import { ClientRequestsTab } from '@/components/crm/ClientRequestsTab';
 import { ProjectTeamTab } from '@/components/crm/ProjectTeamTab';
 import { ProjectAccessesTab } from '@/components/crm/ProjectAccessesTab';
 import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
-import { ProjectTasksPanel, todayKey, dueState, formatDueLabel } from '@/components/crm/ProjectTasksPanel';
+import { ProjectTasksPanel, todayKey, dueState, formatDueLabel, personKeyOf, type ProjectPersonOption } from '@/components/crm/ProjectTasksPanel';
 import { ProjectQuotesPanel } from '@/components/crm/ProjectQuotesPanel';
 import { ContactPicker } from '@/components/crm/ContactPicker';
 import { ProjectPeopleTab } from '@/components/crm/ProjectPeopleTab';
@@ -100,8 +100,21 @@ export default function ProjectDetailPage({
     progressPercent: 0,
     assignedUserIds: [] as string[],
     predecessorTaskId: '',
+    personKey: '',
     checklist: [] as Array<{ id: string; text: string; completed: boolean }>,
   });
+  const [projectPeople, setProjectPeople] = useState<ProjectPersonOption[]>([]);
+  useEffect(() => {
+    if (activeTab !== 'tasks' && activeTab !== 'gantt' && !isTaskModalOpen) return;
+    fetch(`/api/projects/${id}/people`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : { people: [] }))
+      .then((d) =>
+        setProjectPeople(
+          (d.people || []).map((p: any) => ({ key: p.leadId ? `l:${p.leadId}` : `c:${p.companyId}`, name: p.name, role: p.role }))
+        )
+      )
+      .catch(() => {});
+  }, [id, activeTab, isTaskModalOpen]);
   const [newChecklistText, setNewChecklistText] = useState('');
 
   const [pageError, setPageError] = useState<string | null>(null);
@@ -435,6 +448,7 @@ export default function ProjectDetailPage({
       progressPercent: 0,
       assignedUserIds: [],
       predecessorTaskId: '',
+      personKey: '',
       checklist: [],
     });
     setNewChecklistText('');
@@ -458,6 +472,7 @@ export default function ProjectDetailPage({
       progressPercent: task.progressPercent || 0,
       assignedUserIds: assignedIds,
       predecessorTaskId: pred,
+      personKey: personKeyOf(task),
       checklist: Array.isArray(task.checklist) ? task.checklist : [],
     });
     setNewChecklistText('');
@@ -483,6 +498,8 @@ export default function ProjectDetailPage({
             estimatedHours: taskForm.estimatedHours,
             assignedUserIds: taskForm.assignedUserIds,
             checklist: taskForm.checklist,
+            leadId: taskForm.personKey.startsWith('l:') ? taskForm.personKey.slice(2) : null,
+            companyId: taskForm.personKey.startsWith('c:') ? taskForm.personKey.slice(2) : null,
           }),
         });
 
@@ -530,6 +547,8 @@ export default function ProjectDetailPage({
             estimatedHours: taskForm.estimatedHours,
             assignedUserIds: taskForm.assignedUserIds,
             checklist: taskForm.checklist,
+            leadId: taskForm.personKey.startsWith('l:') ? taskForm.personKey.slice(2) : null,
+            companyId: taskForm.personKey.startsWith('c:') ? taskForm.personKey.slice(2) : null,
           }),
         });
 
@@ -1316,6 +1335,7 @@ export default function ProjectDetailPage({
           onEditTask={handleOpenEditTask}
           onDeleteTask={handleDeleteTask}
           onError={setPageError}
+          people={projectPeople}
         />
       )}
       {/* TAB 3: CRONOPROGRAMMA GANTT */}
@@ -1595,6 +1615,30 @@ export default function ProjectDetailPage({
                 <span className="text-xs text-slate-400">
                   Questa attività rimarrà &ldquo;Bloccata&rdquo; fino al completamento del task precedente.
                 </span>
+              </div>
+
+              {/* Persona esterna che deve farlo */}
+              <div className="space-y-1">
+                <label htmlFor="task-person" className="text-slate-400 block font-medium">
+                  Chi deve farlo <span className="font-normal text-slate-500">(persona del progetto, se non è del team)</span>
+                </label>
+                <Select
+                  id="task-person"
+                  value={taskForm.personKey}
+                  onChange={(e) => setTaskForm({ ...taskForm, personKey: e.target.value })}
+                  className="bg-slate-900 border-slate-800 text-xs w-full"
+                >
+                  <option value="">Nessuno: lo facciamo noi</option>
+                  {projectPeople.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.name}
+                      {p.role ? ` · ${p.role}` : ''}
+                    </option>
+                  ))}
+                </Select>
+                {projectPeople.length === 0 && (
+                  <span className="text-xs text-slate-400">Aggiungi le persone in &ldquo;Persone e storico&rdquo; per sceglierle qui.</span>
+                )}
               </div>
 
               {/* Assignees multi select */}

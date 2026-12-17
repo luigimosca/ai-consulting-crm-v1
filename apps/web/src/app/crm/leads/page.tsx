@@ -203,8 +203,8 @@ export default function LeadsPage() {
           l.email?.toLowerCase().includes(q))
     );
   }, [leads, search, sector]);
-  // I partner non sono trattative: stanno nel loro filtro, fuori dalla bacheca
-  const searched = useMemo(() => searchedAll.filter((l) => l.leadType !== 'partner'), [searchedAll]);
+  // Partner e professionisti (avvocati, commercialisti…) non sono trattative: fuori dalla bacheca
+  const searched = useMemo(() => searchedAll.filter((l) => l.leadType !== 'partner' && l.leadType !== 'professionista'), [searchedAll]);
   const partnerLeads = useMemo(() => searchedAll.filter((l) => l.leadType === 'partner'), [searchedAll]);
   const partnerOptions = useMemo(
     () =>

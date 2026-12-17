@@ -197,6 +197,8 @@ export async function POST(request: Request) {
       id: taskId,
       projectId: body.projectId,
       milestoneId: body.milestoneId || null,
+      leadId: typeof body.leadId === 'string' && body.leadId ? body.leadId : null,
+      companyId: typeof body.companyId === 'string' && body.companyId && !body.leadId ? body.companyId : null,
       title: body.title,
       description: body.description || null,
       status: (body.status || 'da_fare') as any,

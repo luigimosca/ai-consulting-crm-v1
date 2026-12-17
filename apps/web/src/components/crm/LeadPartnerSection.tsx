@@ -18,7 +18,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 interface LeadLike {
   id: string;
-  leadType?: 'prospect' | 'partner';
+  leadType?: 'prospect' | 'partner' | 'professionista';
   referredByLeadId?: string | null;
   referrer?: { id: string; companyName: string; contactName: string | null } | null;
   referrals?: Array<{ id: string; companyName: string; contactName: string | null; status: string; estimatedValue: number | null }>;
@@ -83,6 +83,7 @@ export function LeadPartnerSection({ lead, onLeadChange }: { lead: LeadLike; onL
             [
               { key: 'prospect', label: 'Prospect' },
               { key: 'partner', label: 'Partner' },
+              { key: 'professionista', label: 'Professionista' },
             ] as const
           ).map((t) => (
             <button
@@ -97,7 +98,9 @@ export function LeadPartnerSection({ lead, onLeadChange }: { lead: LeadLike; onL
                 (lead.leadType || 'prospect') === t.key
                   ? t.key === 'partner'
                     ? 'bg-violet-600 text-white'
-                    : 'bg-blue-600 text-white'
+                    : t.key === 'professionista'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-blue-600 text-white'
                   : 'text-slate-300 hover:text-white'
               )}
             >
