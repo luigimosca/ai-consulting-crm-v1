@@ -751,24 +751,65 @@ export default function CalendarPage() {
     setCurrentDate(new Date());
   };
 
-  // Sul telefono: scorri col dito a sinistra/destra per andare avanti/indietro
-  const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
+  // Sul telefono: il calendario segue il dito; oltre una certa distanza scivola via e arriva il periodo dopo
+  const swipeRef = React.useRef<{ x: number; y: number; t: number; dir: 'h' | 'v' | null } | null>(null);
+  const swipeBox = React.useRef<HTMLDivElement>(null);
+  const [dragX, setDragX] = useState(0);
+  const [dragAnim, setDragAnim] = useState(false);
   const onSwipeStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) {
+    if (e.touches.length !== 1 || dragAnim) {
       swipeRef.current = null;
       return;
     }
-    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dir: null };
+  };
+  const onSwipeMove = (e: React.TouchEvent) => {
+    const s = swipeRef.current;
+    if (!s) return;
+    const dx = e.touches[0].clientX - s.x;
+    const dy = e.touches[0].clientY - s.y;
+    if (!s.dir) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      s.dir = Math.abs(dx) > Math.abs(dy) * 1.2 ? 'h' : 'v';
+    }
+    if (s.dir === 'h') setDragX(dx);
   };
   const onSwipeEnd = (e: React.TouchEvent) => {
     const s = swipeRef.current;
     swipeRef.current = null;
-    if (!s) return;
+    if (!s || s.dir !== 'h') return;
     const dx = e.changedTouches[0].clientX - s.x;
-    const dy = e.changedTouches[0].clientY - s.y;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    if (dx < 0) handleNext();
-    else handlePrev();
+    const width = swipeBox.current?.offsetWidth || window.innerWidth;
+    const fast = Math.abs(dx) > 40 && Date.now() - s.t < 250;
+    setDragAnim(true);
+    if (Math.abs(dx) < width * 0.25 && !fast) {
+      // Non abbastanza: torna al suo posto
+      setDragX(0);
+      window.setTimeout(() => setDragAnim(false), 200);
+      return;
+    }
+    const goNext = dx < 0;
+    setDragX(goNext ? -width : width);
+    window.setTimeout(() => {
+      if (goNext) handleNext();
+      else handlePrev();
+      // Il nuovo periodo entra dal lato opposto
+      setDragAnim(false);
+      setDragX(goNext ? width : -width);
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() => {
+          setDragAnim(true);
+          setDragX(0);
+          window.setTimeout(() => setDragAnim(false), 220);
+        })
+      );
+    }, 180);
+  };
+  const onSwipeCancel = () => {
+    swipeRef.current = null;
+    setDragAnim(true);
+    setDragX(0);
+    window.setTimeout(() => setDragAnim(false), 200);
   };
 
   // Submit handlers for modals
@@ -1391,7 +1432,20 @@ export default function CalendarPage() {
       </div>
 
       {/* Main Calendar View Area */}
-      <div onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd}>
+      <div className="overflow-x-hidden">
+      <div
+        ref={swipeBox}
+        onTouchStart={onSwipeStart}
+        onTouchMove={onSwipeMove}
+        onTouchEnd={onSwipeEnd}
+        onTouchCancel={onSwipeCancel}
+        style={{
+          transform: dragX ? `translateX(${dragX}px)` : undefined,
+          transition: dragAnim ? 'transform 200ms ease-out, opacity 200ms ease-out' : 'none',
+          opacity: dragX ? Math.max(0.4, 1 - Math.abs(dragX) / 600) : 1,
+          touchAction: 'pan-y',
+        }}
+      >
       {viewMode === 'month' ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
           {/* Day of Week Headers */}
@@ -1577,6 +1631,7 @@ export default function CalendarPage() {
           )}
         </div>
       )}
+      </div>
       </div>
 
       {/* EVENT DETAIL MODAL */}
