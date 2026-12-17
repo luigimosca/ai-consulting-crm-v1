@@ -294,6 +294,8 @@ export function listCallsToComplete(user: UserSessionPayload) {
       name: r.leadContact?.trim() ? `${r.leadContact.trim()} · ${r.leadName}` : r.leadName || r.companyName || r.call.phoneNumber || 'Contatto',
       phone: r.call.phoneNumber,
       direction: r.call.direction,
+      // Senza il segnale di inizio dal telefono la durata è 0 e chi ha chiamato non si sa
+      directionKnown: r.call.source !== 'phone' || (r.call.durationSeconds || 0) > 0,
       durationSeconds: r.call.durationSeconds,
       calledAt: r.call.calledAt,
     }));

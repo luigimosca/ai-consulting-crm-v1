@@ -19,6 +19,7 @@ type ToComplete = {
   name: string;
   phone: string | null;
   direction: 'inbound' | 'outbound';
+  directionKnown?: boolean;
   durationSeconds: number;
   calledAt: string;
 };

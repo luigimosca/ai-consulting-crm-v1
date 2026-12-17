@@ -36,6 +36,8 @@ export type PendingCall = {
   startedAt: number;
   leftAt?: number | null;
   direction?: 'outbound' | 'inbound';
+  /** false: il telefono non ha detto chi ha chiamato, lo si chiede */
+  directionKnown?: boolean;
   /** Chiamata già arrivata dal telefono: si indica solo l'esito */
   fromPhone?: boolean;
 };
@@ -109,6 +111,7 @@ export function completePhoneCall(call: {
   name: string;
   phone: string | null;
   direction: 'outbound' | 'inbound';
+  directionKnown?: boolean;
   calledAt: string;
   durationSeconds: number;
 }) {
@@ -221,6 +224,7 @@ export function CallLogHost() {
         startedAt: new Date(d.calledAt).getTime(),
         leftAt: null,
         direction: d.direction,
+        directionKnown: d.directionKnown,
         fromPhone: true,
       });
       setLive(false);
@@ -272,7 +276,9 @@ function CallSummaryDialog({
 }) {
   const today = romeToday();
   // Chi ha chiamato si può correggere qui: il telefono non sempre lo dice
-  const [direction, setDirection] = useState<'inbound' | 'outbound'>(call.direction === 'inbound' ? 'inbound' : 'outbound');
+  const [direction, setDirection] = useState<'inbound' | 'outbound' | null>(
+    call.directionKnown === false && !live ? null : call.direction === 'inbound' ? 'inbound' : 'outbound'
+  );
   const inbound = direction === 'inbound';
   const outcomes = inbound ? CALL_OUTCOMES.filter((o) => INBOUND_OUTCOMES.includes(o.value)) : CALL_OUTCOMES;
   const [outcome, setOutcome] = useState('');
@@ -280,6 +286,7 @@ function CallSummaryDialog({
   const [notes, setNotes] = useState('');
   const [action, setAction] = useState('');
   const [date, setDate] = useState<string>('');
+  const [time, setTime] = useState<string>('');
   const [markLost, setMarkLost] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -296,6 +303,7 @@ function CallSummaryDialog({
 
   const quick = [
     { label: 'Nessuno', value: '' },
+    { label: 'Oggi', value: today },
     { label: 'Domani', value: addDays(today, 1) },
     { label: 'Tra 3 giorni', value: addDays(today, 3) },
     { label: 'Lunedì', value: nextMonday(today) },
@@ -304,6 +312,10 @@ function CallSummaryDialog({
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!direction) {
+      setError('Indica chi ha chiamato: "Ho chiamato io" o "Mi ha chiamato".');
+      return;
+    }
     if (!outcome) {
       setError("Scegli com'è andata.");
       return;
@@ -350,6 +362,22 @@ function CallSummaryDialog({
         if (!r2.ok) throw new Error('Chiamata salvata, ma il prossimo passo non è stato aggiornato');
       }
 
+      // Con l'ora il prossimo passo diventa anche una richiamata in Calendario
+      if (date && time && !markLost && (call.leadId || call.companyId)) {
+        const r3 = await fetch('/api/activities/callbacks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            reason: action.trim() || 'Richiamare',
+            priority: 'medium',
+            scheduledAt: new Date(`${date}T${time}:00`).toISOString(),
+            leadId: call.leadId || undefined,
+            companyId: !call.leadId ? call.companyId || undefined : undefined,
+          }),
+        });
+        if (!r3.ok) throw new Error("Chiamata salvata, ma la richiamata all'ora scelta non è stata creata");
+      }
+
       window.dispatchEvent(
         new CustomEvent(CALL_LOGGED_EVENT, {
           detail: { leadId: call.leadId, companyId: call.companyId, name: call.name, direction: inbound ? 'inbound' : 'outbound' },
@@ -367,7 +395,9 @@ function CallSummaryDialog({
     <Dialog isOpen onClose={onClose} title={`Com'è andata con ${call.name}?`}>
       <form onSubmit={save} className="space-y-4 pt-1">
         {!live && (
-          <div role="radiogroup" aria-label="Chi ha chiamato" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 text-sm">
+          <div>
+          {!direction && <p className="mb-1.5 text-sm font-medium text-amber-200">Chi ha chiamato? Il telefono non l&apos;ha detto.</p>}
+          <div role="radiogroup" aria-label="Chi ha chiamato" className={cn('grid grid-cols-2 gap-1 rounded-xl bg-slate-950 p-1 text-sm', !direction && 'ring-1 ring-amber-400/60')}>
             {(
               [
                 { key: 'outbound', label: 'Ho chiamato io' },
@@ -392,6 +422,7 @@ function CallSummaryDialog({
                 {d.label}
               </button>
             ))}
+          </div>
           </div>
         )}
         {!live ? (
@@ -536,6 +567,33 @@ function CallSummaryDialog({
                 className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-xs text-slate-200"
               />
             </div>
+            {date && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-300">
+                <span>Ora</span>
+                {['09:00', '12:00', '15:00', '17:00'].map((h) => (
+                  <button
+                    key={h}
+                    type="button"
+                    aria-pressed={time === h}
+                    onClick={() => setTime(time === h ? '' : h)}
+                    className={cn(
+                      'rounded-full border px-2.5 py-1',
+                      time === h ? 'border-blue-500 bg-blue-500/15 text-blue-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                    )}
+                  >
+                    {h}
+                  </button>
+                ))}
+                <input
+                  type="time"
+                  aria-label="Ora del prossimo passo"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-xs text-slate-200"
+                />
+                {time && <span className="w-full text-slate-400">Comparirà nel Calendario come richiamata alle {time}.</span>}
+              </div>
+            )}
           </div>
         ))}
 

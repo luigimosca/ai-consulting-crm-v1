@@ -226,6 +226,7 @@ export default function RubricaPage() {
       name: c.name,
       phone: displayPhone(raw),
       direction: 'inbound',
+      directionKnown: false,
       calledAt: endedAt,
       durationSeconds: 0,
     });
