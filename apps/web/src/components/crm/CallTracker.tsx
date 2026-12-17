@@ -539,7 +539,7 @@ function CallSummaryDialog({
           </div>
         ))}
 
-        {!inbound && (
+        {live && (
         <details className="text-sm text-slate-400">
           <summary className="cursor-pointer select-none">Correggi la durata</summary>
           <div className="mt-2 flex items-center gap-2">
