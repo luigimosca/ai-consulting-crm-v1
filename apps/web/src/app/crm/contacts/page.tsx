@@ -215,6 +215,22 @@ export default function RubricaPage() {
     const d = phoneDigits(phone);
     return contactsRef.current.some((c) => c.phone && phoneDigits(c.phone) === d);
   }, []);
+  // Il numero è in rubrica ma il telefono non ha mandato la chiamata in tempo: chiede lo stesso com'è andata
+  const onKnownNumberNoCall = useCallback((raw: string, endedAt: string): boolean => {
+    const d = phoneDigits(raw);
+    const c = contactsRef.current.find((x) => x.phone && phoneDigits(x.phone) === d);
+    if (!c || (!c.leadId && !c.companyId)) return false;
+    completePhoneCall({
+      leadId: c.leadId || undefined,
+      companyId: c.leadId ? undefined : c.companyId || undefined,
+      name: c.name,
+      phone: displayPhone(raw),
+      direction: 'inbound',
+      calledAt: endedAt,
+      durationSeconds: 0,
+    });
+    return true;
+  }, []);
   const onUnknownNumber = useCallback(
     (raw: string, endedAt: string) => {
       const phone = displayPhone(raw);
@@ -441,7 +457,11 @@ export default function RubricaPage() {
         )}
       </div>
 
-      {!picking && <CallsToComplete isKnownNumber={limited ? undefined : isKnownNumber} onUnknownNumber={limited ? undefined : onUnknownNumber} />}
+      {!picking && <CallsToComplete
+          isKnownNumber={limited ? undefined : isKnownNumber}
+          onUnknownNumber={limited ? undefined : onUnknownNumber}
+          onKnownNumberNoCall={onKnownNumberNoCall}
+        />}
 
       {unknownCall && !picking && (() => {
         const g = unknownCall.google && unknownCall.google !== 'loading' ? unknownCall.google : null;

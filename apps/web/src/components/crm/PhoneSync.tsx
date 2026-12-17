@@ -347,19 +347,22 @@ function latestJustEnded(items: ToComplete[], number = ''): ToComplete | null {
 export function CallsToComplete({
   isKnownNumber,
   onUnknownNumber,
+  onKnownNumberNoCall,
 }: {
   /** true/false se il numero è (o no) nel CRM; null se la rubrica non è ancora caricata. */
   isKnownNumber?: (phone: string) => boolean | null;
   /** La chiamata appena finita era con un numero che non è nel CRM. */
   onUnknownNumber?: (phone: string, endedAt: string) => void;
+  /** Il numero è nel CRM ma la chiamata non è arrivata dal telefono: apre lo stesso l'esito. */
+  onKnownNumberNoCall?: (phone: string, endedAt: string) => boolean;
 } = {}) {
   const [items, setItems] = useState<ToComplete[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   // Letto una volta sola: in sviluppo React esegue l'effetto due volte
   const autoOpenRef = useRef<boolean | null>(null);
   const numberRef = useRef<string>('');
-  const cbRef = useRef({ isKnownNumber, onUnknownNumber });
-  cbRef.current = { isKnownNumber, onUnknownNumber };
+  const cbRef = useRef({ isKnownNumber, onUnknownNumber, onKnownNumberNoCall });
+  cbRef.current = { isKnownNumber, onUnknownNumber, onKnownNumberNoCall };
 
   const fetchItems = useCallback(async (): Promise<ToComplete[] | null> => {
     try {
@@ -397,7 +400,8 @@ export function CallsToComplete({
       window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
       (async () => {
         // Il telefono avvisa il CRM e apre la pagina quasi insieme: aspetta qualche secondo che la chiamata arrivi
-        for (let i = 0; i < 6 && !cancelled; i++) {
+        // Fino a ~25 secondi: se il server si stava riaccendendo, la chiamata arriva in ritardo
+        for (let i = 0; i < 14 && !cancelled; i++) {
           const list = await fetchItems();
           if (cancelled) return;
           if (list) setItems(list);
@@ -420,8 +424,9 @@ export function CallsToComplete({
         if (cancelled) return;
         autoOpenRef.current = false;
         const num = numberRef.current;
-        const { isKnownNumber: known, onUnknownNumber: onUnknown } = cbRef.current;
+        const { isKnownNumber: known, onUnknownNumber: onUnknown, onKnownNumberNoCall: onKnown } = cbRef.current;
         if (num && onUnknown && known?.(num) === false) onUnknown(num, endedAt);
+        else if (num && onKnown && onKnown(num, endedAt)) return;
         else setNotice(num ? "Nessuna chiamata da completare: ha già l'esito." : "Nessuna chiamata da completare: il numero non è nel CRM oppure la chiamata ha già l'esito.");
       })();
     } else {
