@@ -1348,6 +1348,16 @@ export function initDatabase() {
     'ALTER TABLE users ADD COLUMN phone_sync_last_info TEXT',
     'ALTER TABLE tasks ADD COLUMN lead_id TEXT',
     'ALTER TABLE tasks ADD COLUMN company_id TEXT',
+    'ALTER TABLE crm_calls ADD COLUMN project_id TEXT',
+    'CREATE INDEX IF NOT EXISTS crm_calls_project_idx ON crm_calls(project_id)',
+    'ALTER TABLE crm_callbacks ADD COLUMN project_id TEXT',
+    'CREATE INDEX IF NOT EXISTS crm_callbacks_project_idx ON crm_callbacks(project_id)',
+    'ALTER TABLE crm_reminders ADD COLUMN project_id TEXT',
+    'CREATE INDEX IF NOT EXISTS crm_reminders_project_idx ON crm_reminders(project_id)',
+    'CREATE TABLE IF NOT EXISTS project_contacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), lead_id TEXT REFERENCES leads(id), company_id TEXT REFERENCES companies(id), role TEXT, added_by TEXT, created_at TEXT NOT NULL)',
+    'CREATE INDEX IF NOT EXISTS project_contacts_project_idx ON project_contacts(project_id)',
+    'CREATE INDEX IF NOT EXISTS project_contacts_lead_idx ON project_contacts(lead_id)',
+    'CREATE INDEX IF NOT EXISTS project_contacts_company_idx ON project_contacts(company_id)',
   ];
   for (const m of migrations) {
     try {

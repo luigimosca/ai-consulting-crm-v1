@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Phone, PhoneIncoming, PhoneOff, Timer } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
+import { ProjectRelates } from '@/components/crm/ProjectRelates';
 import { romeToday, addDays, nextMonday } from '@/components/crm/LeadPipeline';
 
 const STORAGE_KEY = 'crm.pendingCall';
@@ -288,6 +289,7 @@ function CallSummaryDialog({
   const [date, setDate] = useState<string>('');
   const [time, setTime] = useState<string>('');
   const [markLost, setMarkLost] = useState(false);
+  const [projectId, setProjectId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -346,6 +348,7 @@ function CallSummaryDialog({
           durationSeconds,
           notes: notes.trim() || undefined,
           calledAt: new Date(call.startedAt).toISOString(),
+          projectId: projectId || undefined,
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Registrazione non riuscita');
@@ -373,6 +376,7 @@ function CallSummaryDialog({
             scheduledAt: new Date(`${date}T${time}:00`).toISOString(),
             leadId: call.leadId || undefined,
             companyId: !call.leadId ? call.companyId || undefined : undefined,
+            projectId: projectId || undefined,
           }),
         });
         if (!r3.ok) throw new Error("Chiamata salvata, ma la richiamata all'ora scelta non è stata creata");
@@ -504,6 +508,8 @@ function CallSummaryDialog({
             ))}
           </div>
         </fieldset>
+
+        <ProjectRelates leadId={call.leadId} companyId={call.companyId} value={projectId} onChange={setProjectId} />
 
         <div className="space-y-1.5">
           <label htmlFor="call-notes" className="block text-sm font-medium text-slate-200">

@@ -81,6 +81,8 @@ export interface LogCallInput {
   calledAt?: string;
   /** phone = inviata in automatico dal telefono (vedi lib/phone-sync.ts) */
   source?: 'manual' | 'phone' | 'both';
+  /** Progetto a cui si riferisce (es. una liquidazione con più professionisti) */
+  projectId?: string | null;
   // Option to schedule a callback simultaneously
   scheduleCallback?: {
     scheduledAt: string;
@@ -123,6 +125,7 @@ export interface UpdateAppointmentInput {
   meetingAddress?: string | null;
   attendees?: Array<{ name: string; email?: string; role?: string }>;
   outcomeNotes?: string | null;
+  projectId?: string | null;
   /** Google Calendar options, used only when the organiser has linked Google. */
   google?: GoogleSyncOptions;
 }
@@ -131,6 +134,7 @@ export interface CreateCallbackInput {
   leadId?: string | null;
   companyId?: string | null;
   callId?: string | null;
+  projectId?: string | null;
   assignedUserId?: string;
   scheduledAt: string;
   priority?: CallbackPriority;
@@ -157,6 +161,7 @@ export interface CreateReminderInput {
   leadId?: string | null;
   companyId?: string | null;
   color?: string | null;
+  projectId?: string | null;
   /** Assegnato a un altro del team (già verificato dalla route); di default chi lo crea. */
   assignedUserId?: string | null;
 }
@@ -224,6 +229,7 @@ export async function logCall(
     durationSeconds: input.durationSeconds || 0,
     notes: input.notes || null,
     source: input.source || 'manual',
+    projectId: input.projectId || null,
     calledAt,
     createdAt: now,
   };
@@ -238,6 +244,7 @@ export async function logCall(
       durationSeconds: newCall.durationSeconds || twin.durationSeconds,
       phoneNumber: newCall.phoneNumber || twin.phoneNumber,
       source: 'both' as const,
+      projectId: newCall.projectId || twin.projectId || null,
     };
     db.update(crmCalls).set(merged).where(eq(crmCalls.id, twin.id)).run();
     newCall = { ...twin, ...merged };
@@ -285,6 +292,7 @@ export async function logCall(
       leadId: input.leadId || null,
       companyId: input.companyId || null,
       callId: newCall.id,
+      projectId: input.projectId || null,
       assignedUserId: input.scheduleCallback.assignedUserId || user.userId,
       scheduledAt: input.scheduleCallback.scheduledAt,
       status: 'pending' as CallbackStatus,
@@ -478,6 +486,7 @@ export async function updateAppointment(
   if (input.meetingAddress !== undefined) updateData.meetingAddress = input.meetingAddress;
   if (input.attendees !== undefined) updateData.attendeesJson = JSON.stringify(input.attendees);
   if (input.outcomeNotes !== undefined) updateData.outcomeNotes = input.outcomeNotes;
+  if (input.projectId !== undefined) updateData.projectId = input.projectId || null;
 
   db.update(crmAppointments)
     .set(updateData)
@@ -699,6 +708,7 @@ export async function createCallback(
     leadId: input.leadId || null,
     companyId: input.companyId || null,
     callId: input.callId || null,
+    projectId: input.projectId || null,
     assignedUserId: input.assignedUserId || user.userId,
     scheduledAt: input.scheduledAt,
     status: 'pending',
@@ -1039,6 +1049,7 @@ export async function createReminder(
     leadId: input.leadId || null,
     companyId: input.companyId || null,
     color: input.color || 'slate',
+    projectId: input.projectId || null,
     createdAt: now,
     updatedAt: now,
   };

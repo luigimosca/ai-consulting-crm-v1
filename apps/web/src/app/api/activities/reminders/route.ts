@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, checkUserProjectAccess } from '@/lib/auth';
+import { safeProjectId } from '@/lib/project-contacts';
 import { listReminders, createReminder } from '@/lib/activities-service';
 import { db, users } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
@@ -71,6 +72,7 @@ export async function POST(request: Request) {
         leadId: body.leadId,
         companyId: body.companyId,
         color: body.color,
+        projectId: safeProjectId(body.projectId, (pid) => checkUserProjectAccess(user, pid, 'viewer')),
         assignedUserId,
       },
       user

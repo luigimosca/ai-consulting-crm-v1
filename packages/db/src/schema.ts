@@ -1393,6 +1393,7 @@ export const crmCalls = sqliteTable(
     id: text('id').primaryKey(),
     leadId: text('lead_id').references(() => leads.id),
     companyId: text('company_id').references(() => companies.id),
+    projectId: text('project_id'),
     callerUserId: text('caller_user_id')
       .notNull()
       .references(() => users.id),
@@ -1582,6 +1583,7 @@ export const crmCallbacks = sqliteTable(
     id: text('id').primaryKey(),
     leadId: text('lead_id').references(() => leads.id),
     companyId: text('company_id').references(() => companies.id),
+    projectId: text('project_id'),
     callId: text('call_id').references(() => crmCalls.id),
     assignedUserId: text('assigned_user_id')
       .notNull()
@@ -1612,6 +1614,28 @@ export const crmCallbacks = sqliteTable(
   })
 );
 
+/** Persone e aziende coinvolte in un progetto, ognuna col suo ruolo (avvocato, commercialista…). */
+export const projectContacts = sqliteTable(
+  'project_contacts',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id),
+    leadId: text('lead_id').references(() => leads.id),
+    companyId: text('company_id').references(() => companies.id),
+    role: text('role'),
+    addedBy: text('added_by'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => ({
+    projectIdx: index('project_contacts_project_idx').on(table.projectId),
+    leadIdx: index('project_contacts_lead_idx').on(table.leadId),
+    companyIdx: index('project_contacts_company_idx').on(table.companyId),
+  })
+);
+export type ProjectContact = typeof projectContacts.$inferSelect;
+
 export const crmReminders = sqliteTable(
   'crm_reminders',
   {
@@ -1636,6 +1660,7 @@ export const crmReminders = sqliteTable(
       .default('general'),
     leadId: text('lead_id').references(() => leads.id),
     companyId: text('company_id').references(() => companies.id),
+    projectId: text('project_id'),
     color: text('color').default('slate'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),

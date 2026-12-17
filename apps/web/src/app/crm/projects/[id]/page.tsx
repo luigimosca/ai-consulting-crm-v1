@@ -53,6 +53,7 @@ import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
 import { ProjectTasksPanel, todayKey, dueState, formatDueLabel } from '@/components/crm/ProjectTasksPanel';
 import { ProjectQuotesPanel } from '@/components/crm/ProjectQuotesPanel';
 import { ContactPicker } from '@/components/crm/ContactPicker';
+import { ProjectPeopleTab } from '@/components/crm/ProjectPeopleTab';
 
 export default function ProjectDetailPage({
   params,
@@ -65,7 +66,7 @@ export default function ProjectDetailPage({
   const [projectData, setProjectData] = useState<any>(null);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'tasks' | 'gantt' | 'quotes' | 'documents' | 'materials' | 'accesses' | 'team' | 'marketing'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'people' | 'tasks' | 'gantt' | 'quotes' | 'documents' | 'materials' | 'accesses' | 'team' | 'marketing'>('overview');
   const [quotesCount, setQuotesCount] = useState<number | null>(null);
 
   // Process Templates State
@@ -822,6 +823,7 @@ export default function ProjectDetailPage({
 
   const tabs: Array<{ key: typeof activeTab; label: string; icon: React.ReactNode }> = [
     { key: 'overview', label: 'Panoramica', icon: <FolderKanban className="h-4 w-4" /> },
+    { key: 'people', label: 'Persone e storico', icon: <Users className="h-4 w-4" /> },
     { key: 'tasks', label: `Attività (${openTasks.length})`, icon: <ListTodo className="h-4 w-4" /> },
     { key: 'gantt', label: 'Gantt', icon: <Calendar className="h-4 w-4" /> },
     { key: 'quotes', label: quotesCount === null ? 'Preventivi' : `Preventivi (${quotesCount})`, icon: <Receipt className="h-4 w-4" /> },
@@ -1432,6 +1434,13 @@ export default function ProjectDetailPage({
           companyId={project.companyId || ''}
           isManagerOrEditor={isManagerOrEditor}
           currentUserRole={projectRole ?? undefined}
+        />
+      )}
+
+      {activeTab === 'people' && (
+        <ProjectPeopleTab
+          projectId={id}
+          canEdit={projectRole === 'manager' || projectRole === 'editor' || projectRole === 'contributor'}
         />
       )}
 

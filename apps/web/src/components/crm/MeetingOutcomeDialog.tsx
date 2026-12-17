@@ -10,6 +10,7 @@ import { Plus, X } from 'lucide-react';
 import { Dialog } from '@/components/ui/Dialog';
 import { cn } from '@/lib/utils';
 import { romeToday, addDays, nextMonday } from '@/components/crm/LeadPipeline';
+import { ProjectRelates } from '@/components/crm/ProjectRelates';
 
 export type MeetingForOutcome = {
   id: string;
@@ -17,6 +18,7 @@ export type MeetingForOutcome = {
   leadId?: string | null;
   companyId?: string | null;
   outcomeNotes?: string | null;
+  projectId?: string | null;
 };
 
 type Step = { title: string; date: string };
@@ -33,6 +35,7 @@ export function MeetingOutcomeDialog({
   const today = romeToday();
   const [notes, setNotes] = useState(meeting.outcomeNotes || '');
   const [steps, setSteps] = useState<Step[]>([{ title: '', date: addDays(today, 1) }]);
+  const [projectId, setProjectId] = useState<string | null>(meeting.projectId ?? null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const linked = !!(meeting.leadId || meeting.companyId);
@@ -55,7 +58,7 @@ export function MeetingOutcomeDialog({
       const res = await fetch(`/api/activities/appointments/${meeting.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'completed', outcomeNotes: outcome || null }),
+        body: JSON.stringify({ status: 'completed', outcomeNotes: outcome || null, ...(projectId ? { projectId } : {}) }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Non sono riuscito a salvare la riunione');
 
@@ -70,6 +73,7 @@ export function MeetingOutcomeDialog({
             category: linked ? 'followup' : 'general',
             leadId: meeting.leadId || undefined,
             companyId: !meeting.leadId ? meeting.companyId || undefined : undefined,
+            projectId: projectId || undefined,
           }),
         });
         if (!r.ok) throw new Error(`Riunione salvata, ma il task "${s.title.trim()}" non è stato creato`);
@@ -92,6 +96,8 @@ export function MeetingOutcomeDialog({
             {error}
           </div>
         )}
+
+        <ProjectRelates leadId={meeting.leadId} companyId={meeting.companyId} value={projectId} onChange={setProjectId} />
 
         <div>
           <label htmlFor="meeting-outcome" className="mb-1.5 block text-sm font-medium text-slate-200">

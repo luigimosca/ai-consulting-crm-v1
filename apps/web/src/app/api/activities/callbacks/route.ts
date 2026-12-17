@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { requireAuth } from '@/lib/auth';
+import { requireAuth, checkUserProjectAccess } from '@/lib/auth';
+import { safeProjectId } from '@/lib/project-contacts';
 import { getAccessScope, activityVisible, activityTargetAllowed } from '@/lib/access-scope';
 import { listCallbacks, createCallback } from '@/lib/activities-service';
 
@@ -58,6 +59,7 @@ export async function POST(request: Request) {
         leadId: body.leadId,
         companyId: body.companyId,
         callId: body.callId,
+        projectId: safeProjectId(body.projectId, (pid) => checkUserProjectAccess(user, pid, 'viewer')),
         assignedUserId: body.assignedUserId,
         scheduledAt: body.scheduledAt,
         priority: body.priority,
