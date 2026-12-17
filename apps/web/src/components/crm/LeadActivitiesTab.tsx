@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import { CALL_LOGGED_EVENT, callOutcomeLabel, completePhoneCall } from '@/components/crm/CallTracker';
+import { MeetingOutcomeDialog } from '@/components/crm/MeetingOutcomeDialog';
+
+const STATUS_IT = { scheduled: 'Programmato', confirmed: 'Confermato', completed: 'Svolto', cancelled: 'Annullato', no_show: 'Non presentato', rescheduled: 'Spostato', pending: 'In attesa', overdue: 'In ritardo' };
 import {
   Phone,
   PhoneCall,
@@ -33,6 +36,7 @@ export function LeadActivitiesTab({
 }: LeadActivitiesTabProps) {
   const [calls, setCalls] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
+  const [outcomeFor, setOutcomeFor] = useState<any | null>(null);
   const [callbacks, setCallbacks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -239,20 +243,6 @@ export function LeadActivitiesTab({
     }
   };
 
-  // Complete appointment
-  const handleCompleteAppt = async (id: string) => {
-    try {
-      const res = await fetch(`/api/activities/appointments/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'completed' }),
-      });
-      if (res.ok) await fetchData();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   // Aggregated timeline sorted descending
   const timeline = [
     ...calls.map((c) => ({ ...c, feedType: 'call', timestamp: c.calledAt })),
@@ -401,11 +391,17 @@ export function LeadActivitiesTab({
                               : 'bg-slate-800 text-slate-300'
                           }`}
                         >
-                          {item.status}
+                          {(STATUS_IT as Record<string, string>)[item.status] || item.status}
                         </span>
                       </div>
                       {item.description && (
                         <p className="text-xs text-slate-300 mt-1">{item.description}</p>
+                      )}
+                      {item.outcomeNotes && (
+                        <p className="mt-1.5 whitespace-pre-wrap rounded-lg border border-emerald-700/40 bg-emerald-950/20 px-2.5 py-1.5 text-xs text-slate-100">
+                          <span className="font-semibold text-emerald-300">Esito: </span>
+                          {item.outcomeNotes}
+                        </p>
                       )}
                       {item.meetingUrl && (
                         <a
@@ -434,7 +430,7 @@ export function LeadActivitiesTab({
                       </a>
                       {item.status !== 'completed' && (
                         <button
-                          onClick={() => handleCompleteAppt(item.id)}
+                          onClick={() => setOutcomeFor(item)}
                           className="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30"
                         >
                           Completa
@@ -477,7 +473,7 @@ export function LeadActivitiesTab({
                               : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                           }`}
                         >
-                          {item.status}
+                          {(STATUS_IT as Record<string, string>)[item.status] || item.status}
                         </span>
                         <span className="text-[10px] text-slate-400 uppercase font-mono">
                           {item.priority}
@@ -897,6 +893,9 @@ export function LeadActivitiesTab({
             </form>
           </div>
         </div>
+      )}
+      {outcomeFor && (
+        <MeetingOutcomeDialog meeting={outcomeFor} onClose={() => setOutcomeFor(null)} onSaved={() => fetchData()} />
       )}
     </div>
   );

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { GoogleLinkBox } from '@/components/crm/GoogleLinkBox';
+import { MeetingOutcomeDialog } from '@/components/crm/MeetingOutcomeDialog';
 import { ContactPicker, type PickedContact } from '@/components/crm/ContactPicker';
 import {
   Calendar as CalendarIcon,
@@ -32,8 +33,11 @@ import {
   Repeat,
 } from 'lucide-react';
 
+const STATUS_IT = { scheduled: 'Programmato', confirmed: 'Confermato', completed: 'Svolto', cancelled: 'Annullato', no_show: 'Non presentato', rescheduled: 'Spostato', pending: 'In attesa', overdue: 'In ritardo' };
+
 interface CalendarEvent {
   id: string;
+  outcomeNotes?: string | null;
   eventType: 'appointment' | 'callback' | 'call' | 'google';
   title: string;
   startTime: string;
@@ -497,6 +501,7 @@ export default function CalendarPage() {
   const [submitting, setSubmitting] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
   const [googleStatus, setGoogleStatus] = useState<GoogleCalendarStatus | null>(null);
+  const [outcomeFor, setOutcomeFor] = useState<any | null>(null);
   const [googleNotice, setGoogleNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [googleLoadError, setGoogleLoadError] = useState<string | null>(null);
   const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
@@ -744,6 +749,26 @@ export default function CalendarPage() {
 
   const handleToday = () => {
     setCurrentDate(new Date());
+  };
+
+  // Sul telefono: scorri col dito a sinistra/destra per andare avanti/indietro
+  const swipeRef = React.useRef<{ x: number; y: number } | null>(null);
+  const onSwipeStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      swipeRef.current = null;
+      return;
+    }
+    swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+  const onSwipeEnd = (e: React.TouchEvent) => {
+    const s = swipeRef.current;
+    swipeRef.current = null;
+    if (!s) return;
+    const dx = e.changedTouches[0].clientX - s.x;
+    const dy = e.changedTouches[0].clientY - s.y;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0) handleNext();
+    else handlePrev();
   };
 
   // Submit handlers for modals
@@ -1086,6 +1111,23 @@ export default function CalendarPage() {
     return `${startLabel} – ${endLabel}`;
   }, [viewMode, currentDate, weekStart]);
 
+  // "Oggi / Domani / Ieri" sopra la data; il pulsante Oggi serve solo se si è altrove
+  const { isCurrentPeriod, relativeLabel } = useMemo(() => {
+    const now = new Date();
+    const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    if (viewMode === 'week') {
+      const cur = startOfWeek(now).getTime() === weekStart.getTime();
+      return { isCurrentPeriod: cur, relativeLabel: cur ? 'Questa settimana' : '' };
+    }
+    if (viewMode === 'day') {
+      const diff = Math.round((dayStart.getTime() - t0) / 86400000);
+      const label = diff === 0 ? 'Oggi' : diff === 1 ? 'Domani' : diff === -1 ? 'Ieri' : '';
+      return { isCurrentPeriod: diff === 0, relativeLabel: label };
+    }
+    const cur = currentDate.getFullYear() === now.getFullYear() && currentDate.getMonth() === now.getMonth();
+    return { isCurrentPeriod: cur, relativeLabel: cur ? 'Questo mese' : '' };
+  }, [viewMode, currentDate, weekStart, dayStart]);
+
   const changeView = (mode: ViewMode) => {
     // Opening the week or the day from the current month shows today, not the first of the month.
     if ((mode === 'week' || mode === 'day') && viewMode === 'month') {
@@ -1240,30 +1282,34 @@ export default function CalendarPage() {
       {/* Toolbar: Navigation & View Selectors */}
       <div className="md:bg-slate-900/90 md:border md:border-slate-800 md:px-3 md:py-2 md:rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-2">
         {/* Navigation Controls */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
-            <button
-              onClick={handlePrev}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              title="Precedente"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              onClick={handleToday}
-              className="px-3 py-1 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition-colors"
-            >
-              Oggi
-            </button>
-            <button
-              onClick={handleNext}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              title="Successivo"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={handlePrev}
+            aria-label="Precedente"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 hover:bg-slate-800 hover:text-white"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1 text-center md:w-64 md:flex-none" aria-live="polite">
+            <div className={`h-3.5 text-[10px] font-semibold uppercase leading-none tracking-wider ${isCurrentPeriod ? 'text-blue-300' : 'text-slate-500'}`}>
+              {relativeLabel}
+            </div>
+            <div className="truncate text-base font-semibold text-white first-letter:uppercase">{periodTitle}</div>
           </div>
-          <div className="min-w-0 truncate text-base font-semibold text-white first-letter:uppercase">{periodTitle}</div>
+          <button
+            onClick={handleNext}
+            aria-label="Successivo"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-300 hover:bg-slate-800 hover:text-white"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <button
+            onClick={handleToday}
+            disabled={isCurrentPeriod}
+            className="ml-1 shrink-0 rounded-full border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:invisible"
+          >
+            Oggi
+          </button>
         </div>
 
         {/* Filters & View Switchers */}
@@ -1345,6 +1391,7 @@ export default function CalendarPage() {
       </div>
 
       {/* Main Calendar View Area */}
+      <div onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd}>
       {viewMode === 'month' ? (
         <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-sm">
           {/* Day of Week Headers */}
@@ -1530,6 +1577,7 @@ export default function CalendarPage() {
           )}
         </div>
       )}
+      </div>
 
       {/* EVENT DETAIL MODAL */}
       {selectedDay && (
@@ -1590,7 +1638,7 @@ export default function CalendarPage() {
                     : 'Richiamata'}
                 </span>
                 {selectedEvent.eventType !== 'google' && (
-                  <span className="text-xs text-slate-400 uppercase font-mono">{selectedEvent.status}</span>
+                  <span className="text-xs text-slate-400 uppercase font-mono">{(STATUS_IT as Record<string, string>)[selectedEvent.status] || selectedEvent.status}</span>
                 )}
               </div>
               <button
@@ -1622,6 +1670,13 @@ export default function CalendarPage() {
                     </p>
                   ))}
               </div>
+
+              {selectedEvent.eventType === 'appointment' && selectedEvent.outcomeNotes && (
+                <div className="rounded-xl border border-emerald-700/40 bg-emerald-950/20 px-3.5 py-2.5 text-sm">
+                  <span className="mb-0.5 block text-[11px] uppercase tracking-wider text-emerald-300">Esito</span>
+                  <p className="whitespace-pre-wrap text-slate-100">{selectedEvent.outcomeNotes}</p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 text-xs">
                 <div>
@@ -1726,7 +1781,9 @@ export default function CalendarPage() {
                   {selectedEvent.status !== 'completed' && (
                     <button
                       disabled={submitting}
-                      onClick={() => handleUpdateStatus('completed')}
+                      onClick={() =>
+                        selectedEvent.eventType === 'appointment' ? setOutcomeFor(selectedEvent) : handleUpdateStatus('completed')
+                      }
                       className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition-all shadow-sm"
                     >
                       <CheckCircle className="h-3.5 w-3.5" />
@@ -1959,6 +2016,19 @@ export default function CalendarPage() {
       )}
 
       {/* NEW CALLBACK MODAL */}
+      {outcomeFor && (
+        <MeetingOutcomeDialog
+          meeting={outcomeFor}
+          onClose={() => setOutcomeFor(null)}
+          onSaved={(outcomeNotes) => {
+            if (selectedEvent?.id === outcomeFor.id) setSelectedEvent({ ...selectedEvent, status: 'completed', outcomeNotes } as any);
+            setActionSuccessMessage('Riunione completata. I prossimi passi sono nei Task.');
+            setTimeout(() => setActionSuccessMessage(null), 4000);
+            loadEvents();
+          }}
+        />
+      )}
+
       {isNewCallbackModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl overflow-hidden shadow-2xl animate-in zoom-in-95">

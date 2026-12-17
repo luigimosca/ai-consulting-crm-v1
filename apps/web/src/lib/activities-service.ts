@@ -880,6 +880,8 @@ export interface CalendarEvent {
   allDay?: boolean;
   location?: string | null;
   recurring?: boolean;
+  /** Appointments: what happened, written when it was completed. */
+  outcomeNotes?: string | null;
 }
 
 export async function getCalendarEvents(params: {
@@ -911,6 +913,7 @@ export async function getCalendarEvents(params: {
       locationType: a.locationType,
       meetingUrl: a.meetingUrl,
       location: a.meetingAddress || null,
+      outcomeNotes: a.outcomeNotes || null,
       targetName: a.leadCompanyName || a.companyName || undefined,
       leadId: a.leadId,
       companyId: a.companyId,
