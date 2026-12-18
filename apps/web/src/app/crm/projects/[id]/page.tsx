@@ -69,6 +69,7 @@ export default function ProjectDetailPage({
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'overview' | 'people' | 'tasks' | 'gantt' | 'quotes' | 'documents' | 'materials' | 'accesses' | 'team' | 'marketing'>('overview');
   const [quotesCount, setQuotesCount] = useState<number | null>(null);
+  const [docsCount, setDocsCount] = useState<number | null>(null);
 
   // Process Templates State
   const [appliedTemplates, setAppliedTemplates] = useState<any[]>([]);
@@ -221,6 +222,14 @@ export default function ProjectDetailPage({
     fetch(`/api/quotes?projectId=${encodeURIComponent(id)}`)
       .then((res) => (res.ok ? res.json() : { quotes: [] }))
       .then((data) => setQuotesCount((data.quotes || []).filter((q: any) => q.projectId === id).length))
+      .catch(() => {});
+  }, [id]);
+
+  // Documenti per l'etichetta della scheda: quelli del CRM più cartelle e file su Google Drive
+  useEffect(() => {
+    fetch(`/api/documents?entityType=project&entityId=${encodeURIComponent(id)}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => data && setDocsCount((data.documents || []).length))
       .catch(() => {});
   }, [id]);
 
@@ -847,7 +856,7 @@ export default function ProjectDetailPage({
     { key: 'tasks', label: `Attività (${openTasks.length})`, icon: <ListTodo className="h-4 w-4" /> },
     { key: 'gantt', label: 'Gantt', icon: <Calendar className="h-4 w-4" /> },
     { key: 'quotes', label: quotesCount === null ? 'Preventivi' : `Preventivi (${quotesCount})`, icon: <Receipt className="h-4 w-4" /> },
-    { key: 'documents', label: `Documenti (${documents.length})`, icon: <FileText className="h-4 w-4" /> },
+    { key: 'documents', label: `Documenti (${docsCount ?? documents.length})`, icon: <FileText className="h-4 w-4" /> },
     { key: 'materials', label: 'Richieste cliente', icon: <Inbox className="h-4 w-4" /> },
     { key: 'team', label: 'Team', icon: <Users className="h-4 w-4" /> },
     { key: 'accesses', label: 'Account', icon: <ShieldCheck className="h-4 w-4" /> },
@@ -1366,7 +1375,7 @@ export default function ProjectDetailPage({
       )}
 
       {/* TAB 4: DOCUMENTI & FILE (su Google Drive se collegato) */}
-      {activeTab === 'documents' && <EntityDocumentsPanel entityType="project" entityId={project.id} />}
+      {activeTab === 'documents' && <EntityDocumentsPanel entityType="project" entityId={project.id} onCount={setDocsCount} />}
 
       {/* TAB 5: MATERIALI & RICHIESTE CLIENTE */}
       {activeTab === 'materials' && (

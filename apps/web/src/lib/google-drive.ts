@@ -310,8 +310,13 @@ export interface DriveFile {
   modifiedTime: string;
   webViewLink: string | null;
   modifiedBy: string | null;
+  /** Cartella, oppure scorciatoia a una cartella */
   isFolder: boolean;
+  /** Per le scorciatoie: la cartella/il file a cui puntano */
+  targetId: string | null;
 }
+
+const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 
 /** File e sottocartelle dentro la cartella (anche quelli messi direttamente da Drive). */
 export async function listFolder(folderId: string): Promise<DriveFile[]> {
@@ -321,10 +326,21 @@ export async function listFolder(folderId: string): Promise<DriveFile[]> {
   let pageToken = '';
   for (let page = 0; page < 5; page++) {
     const q = encodeURIComponent(`'${folderId.replace(/'/g, "\\'")}' in parents and trashed = false`);
-    const fields = encodeURIComponent('nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,lastModifyingUser(displayName))');
+    const fields = encodeURIComponent(
+      'nextPageToken,files(id,name,mimeType,size,modifiedTime,webViewLink,lastModifyingUser(displayName),shortcutDetails(targetId,targetMimeType))'
+    );
     const data = await driveJson<{
       nextPageToken?: string;
-      files: Array<{ id: string; name: string; mimeType: string; size?: string; modifiedTime?: string; webViewLink?: string; lastModifyingUser?: { displayName?: string } }>;
+      files: Array<{
+        id: string;
+        name: string;
+        mimeType: string;
+        size?: string;
+        modifiedTime?: string;
+        webViewLink?: string;
+        lastModifyingUser?: { displayName?: string };
+        shortcutDetails?: { targetId?: string; targetMimeType?: string };
+      }>;
     }>(
       c,
       `${DRIVE_API}/files?q=${q}&fields=${fields}&pageSize=200&orderBy=folder,modifiedTime desc&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`
@@ -338,13 +354,41 @@ export async function listFolder(folderId: string): Promise<DriveFile[]> {
         modifiedTime: f.modifiedTime || new Date(0).toISOString(),
         webViewLink: f.webViewLink || null,
         modifiedBy: f.lastModifyingUser?.displayName || null,
-        isFolder: f.mimeType === FOLDER_MIME,
+        isFolder: f.mimeType === FOLDER_MIME || (f.mimeType === SHORTCUT_MIME && f.shortcutDetails?.targetMimeType === FOLDER_MIME),
+        targetId: f.mimeType === SHORTCUT_MIME ? f.shortcutDetails?.targetId || null : null,
       });
     }
     if (!data.nextPageToken) break;
     pageToken = data.nextPageToken;
   }
   return out;
+}
+
+export interface DriveCrumb {
+  /** id della voce come compare nell'elenco (cartella o scorciatoia) */
+  id: string;
+  name: string;
+  /** cartella vera da elencare */
+  folderId: string;
+}
+
+/**
+ * Percorso di sottocartelle dentro la cartella della scheda. Ogni passo deve comparire
+ * nell'elenco del passo prima: così dal CRM si entra solo in cartelle che stanno
+ * (anche come scorciatoia) dentro quella della scheda, mai in altre parti del Drive.
+ */
+export async function resolveSubfolderPath(rootFolderId: string, path: string[]): Promise<DriveCrumb[]> {
+  if (path.length > 10) throw new GoogleDriveError('Percorso troppo lungo', 400);
+  const crumbs: DriveCrumb[] = [];
+  let current = rootFolderId;
+  for (const step of path) {
+    const item = (await listFolder(current)).find((f) => f.id === step && f.isFolder);
+    if (!item) throw new GoogleDriveError('Cartella non trovata in questa scheda', 404);
+    const folderId = item.targetId || item.id;
+    crumbs.push({ id: item.id, name: item.name, folderId });
+    current = folderId;
+  }
+  return crumbs;
 }
 
 export async function uploadToFolder(

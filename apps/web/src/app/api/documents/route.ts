@@ -3,8 +3,61 @@ import { db, documents, users, leads, companies } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth, canUserAccessDocument } from '@/lib/auth';
 import { getAccessScope } from '@/lib/access-scope';
-import { activeDriveConnection, DRIVE_KEY_PREFIX, existingFolderId, folderUrl, listFolder } from '@/lib/google-drive';
+import {
+  activeDriveConnection,
+  DRIVE_KEY_PREFIX,
+  existingFolderId,
+  folderUrl,
+  GoogleDriveError,
+  listFolder,
+  resolveSubfolderPath,
+  type DriveFile,
+} from '@/lib/google-drive';
 import { canSeeEntityDocs, countLocalDocs, isDriveEntity } from '@/lib/drive-documents';
+
+function driveItem(f: DriveFile) {
+  return {
+    id: `gdrive:${f.id}`,
+    originalName: f.name,
+    mimeType: f.mimeType,
+    sizeBytes: f.size,
+    createdAt: f.modifiedTime,
+    uploaderName: f.modifiedBy,
+    source: 'drive' as const,
+    isFolder: f.isFolder,
+    webViewLink: f.webViewLink,
+    /** id da usare per l'anteprima (per le scorciatoie, il file vero) */
+    driveFileId: f.targetId || f.id,
+  };
+}
+
+/** Contenuto di una sottocartella Drive della scheda (?path=id1,id2): si naviga senza uscire dal CRM. */
+async function driveSubfolder(user: { userId: string; role: string }, entityType: string, entityId: string, rawPath: string) {
+  if (!isDriveEntity(entityType) || !canSeeEntityDocs(user, entityType, entityId)) {
+    return NextResponse.json({ error: 'Accesso negato' }, { status: 403 });
+  }
+  const conn = activeDriveConnection();
+  const rootId = conn ? existingFolderId(entityType, entityId) : null;
+  if (!conn || !rootId) return NextResponse.json({ error: 'Cartella Drive non disponibile' }, { status: 404 });
+  const path = rawPath.split(',').map((s) => s.trim()).filter(Boolean);
+  try {
+    const crumbs = await resolveSubfolderPath(rootId, path);
+    const current = crumbs.length ? crumbs[crumbs.length - 1].folderId : rootId;
+    const files = await listFolder(current);
+    return NextResponse.json({
+      success: true,
+      documents: files.map(driveItem),
+      path: crumbs.map((c) => ({ id: c.id, name: c.name })),
+      drive: { connected: true, folderUrl: folderUrl(current), localCount: 0, error: null },
+    });
+  } catch (e: any) {
+    const status = e instanceof GoogleDriveError && e.httpStatus === 404 ? 404 : 502;
+    return NextResponse.json(
+      { error: status === 404 ? 'Questa cartella non è più dentro la scheda (forse è stata spostata su Drive).' : 'Google Drive non risponde, riprova tra poco.' },
+      { status }
+    );
+  }
+}
 
 /**
  * Aggiunge ai documenti della scheda quelli presenti nella sua cartella Google Drive
@@ -34,21 +87,15 @@ async function withDrive<T extends { storageKey: string; id: string }>(
     const known = new Set(docs.filter((d) => d.storageKey.startsWith(DRIVE_KEY_PREFIX)).map((d) => d.storageKey.slice(DRIVE_KEY_PREFIX.length)));
     const crmDocs = docs.map((d) => {
       const f = d.storageKey.startsWith(DRIVE_KEY_PREFIX) ? byId.get(d.storageKey.slice(DRIVE_KEY_PREFIX.length)) : undefined;
-      return { ...d, source: 'crm' as const, webViewLink: f?.webViewLink ?? null, ...(f ? { originalName: f.name } : {}) };
+      return {
+        ...d,
+        source: 'crm' as const,
+        webViewLink: f?.webViewLink ?? null,
+        driveFileId: d.storageKey.startsWith(DRIVE_KEY_PREFIX) ? d.storageKey.slice(DRIVE_KEY_PREFIX.length) : null,
+        ...(f ? { originalName: f.name } : {}),
+      };
     });
-    const fromDrive = files
-      .filter((f) => !known.has(f.id))
-      .map((f) => ({
-        id: `gdrive:${f.id}`,
-        originalName: f.name,
-        mimeType: f.mimeType,
-        sizeBytes: f.size,
-        createdAt: f.modifiedTime,
-        uploaderName: f.modifiedBy,
-        source: 'drive' as const,
-        isFolder: f.isFolder,
-        webViewLink: f.webViewLink,
-      }));
+    const fromDrive = files.filter((f) => !known.has(f.id)).map(driveItem);
     return { documents: [...crmDocs, ...fromDrive], drive };
   } catch (e: any) {
     drive.error = 'Google Drive non risponde: vedi solo i documenti salvati nel CRM.';
@@ -66,6 +113,8 @@ export async function GET(request: Request) {
     const entityType = searchParams.get('entityType');
     const entityId = searchParams.get('entityId');
     const q = searchParams.get('q');
+    const drivePath = searchParams.get('path');
+    if (drivePath && entityType && entityId) return driveSubfolder(user, entityType, entityId, drivePath);
 
     let allDocs = db
       .select({

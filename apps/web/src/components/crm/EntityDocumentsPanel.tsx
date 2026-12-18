@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Eye, FileText, Folder, FolderOpen, Image as ImageIcon, Loader2, Paperclip, Trash2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface Doc {
@@ -16,6 +16,19 @@ interface Doc {
   source?: 'crm' | 'drive';
   webViewLink?: string | null;
   isFolder?: boolean;
+  /** file su Drive da mostrare in anteprima */
+  driveFileId?: string | null;
+}
+
+interface Crumb {
+  id: string;
+  name: string;
+}
+
+interface Viewer {
+  name: string;
+  src: string;
+  driveLink: string | null;
 }
 
 interface DriveInfo {
@@ -60,10 +73,13 @@ export function EntityDocumentsPanel({
   entityType,
   entityId,
   className,
+  onCount,
 }: {
   entityType: 'lead' | 'company' | 'project';
   entityId: string;
   className?: string;
+  /** Numero di voci nella cartella principale (per l'etichetta della scheda) */
+  onCount?: (n: number) => void;
 }) {
   const [docs, setDocs] = useState<Doc[]>([]);
   const [drive, setDrive] = useState<DriveInfo>({ connected: false });
@@ -74,28 +90,73 @@ export function EntityDocumentsPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [path, setPath] = useState<Crumb[]>([]);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const onCountRef = useRef(onCount);
+  onCountRef.current = onCount;
+  const inSubfolder = path.length > 0;
 
-  const load = useCallback(async () => {
-    try {
-      const extra = entityType === 'company' ? '&withLeadDocs=1' : '';
-      const res = await fetch(`/api/documents?entityType=${entityType}&entityId=${encodeURIComponent(entityId)}${extra}`, {
-        cache: 'no-store',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Impossibile caricare i documenti');
-      setDocs(data.documents || []);
-      setDrive(data.drive || { connected: false });
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [entityType, entityId]);
+  const load = useCallback(
+    async (target: Crumb[] = []) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const extra = target.length
+          ? `&path=${target.map((c) => encodeURIComponent(c.id)).join(',')}`
+          : entityType === 'company'
+            ? '&withLeadDocs=1'
+            : '';
+        const res = await fetch(`/api/documents?entityType=${entityType}&entityId=${encodeURIComponent(entityId)}${extra}`, {
+          cache: 'no-store',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Impossibile caricare i documenti');
+        setDocs(data.documents || []);
+        setDrive(data.drive || { connected: false });
+        setPath(target.length ? data.path || target : []);
+        if (!target.length) onCountRef.current?.((data.documents || []).length);
+      } catch (e: any) {
+        setError(e.message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [entityType, entityId]
+  );
 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!viewer) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setViewer(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [viewer]);
+
+  /** Apre il file dentro il CRM (anteprima), senza uscire dalla pagina */
+  const preview = (d: Doc): Viewer | null => {
+    if (d.isFolder) return null;
+    if (d.driveFileId) {
+      return { name: d.originalName, src: `https://drive.google.com/file/d/${d.driveFileId}/preview`, driveLink: d.webViewLink || null };
+    }
+    if (d.source !== 'drive' && VIEWABLE.has(d.mimeType)) {
+      return { name: d.originalName, src: `/api/documents/${d.id}/download?inline=1`, driveLink: null };
+    }
+    return null;
+  };
+
+  const openItem = (d: Doc) => {
+    if (d.isFolder) {
+      load([...path, { id: d.id.replace(/^gdrive:/, ''), name: d.originalName }]);
+      return;
+    }
+    const v = preview(d);
+    if (v) setViewer(v);
+    else if (d.source !== 'drive') window.location.href = `/api/documents/${d.id}/download`;
+  };
 
   useEffect(() => {
     fetch('/api/integrations/google-drive', { cache: 'no-store' })
@@ -147,8 +208,6 @@ export function EntityDocumentsPanel({
   const driveAction = async (action: 'folder' | 'move') => {
     setBusy(action);
     setError(null);
-    // La finestra va aperta subito (prima dell'attesa) o il telefono la blocca
-    const win = action === 'folder' ? window.open('about:blank', '_blank') : null;
     try {
       const res = await fetch('/api/documents/drive', {
         method: 'POST',
@@ -157,10 +216,7 @@ export function EntityDocumentsPanel({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Google Drive non ha risposto');
-      if (action === 'folder' && data.folderUrl) {
-        if (win) win.location.href = data.folderUrl;
-        else window.location.href = data.folderUrl;
-      }
+      if (action === 'folder') setNotice('Cartella creata su Drive: quello che ci metti compare qui.');
       if (action === 'move') {
         setNotice(
           data.failed?.length
@@ -170,7 +226,6 @@ export function EntityDocumentsPanel({
       }
       load();
     } catch (e: any) {
-      win?.close();
       setError(e.message);
     } finally {
       setBusy(null);
@@ -191,19 +246,19 @@ export function EntityDocumentsPanel({
       className={cn('space-y-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4', className)}
       onDragOver={(e) => {
         e.preventDefault();
-        setDragOver(true);
+        if (!inSubfolder) setDragOver(true);
       }}
       onDragLeave={() => setDragOver(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
-        if (e.dataTransfer.files?.length) upload(e.dataTransfer.files);
+        if (!inSubfolder && e.dataTransfer.files?.length) upload(e.dataTransfer.files);
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
           <Paperclip className="h-4 w-4 text-blue-400" /> Documenti
-          {docs.length > 0 && <span className="text-xs font-normal text-slate-400">({docs.length})</span>}
+          {docs.length > 0 && !inSubfolder && <span className="text-xs font-normal text-slate-400">({docs.length})</span>}
         </h3>
         <div className="flex flex-wrap items-center gap-2">
           {drive.connected &&
@@ -214,7 +269,7 @@ export function EntityDocumentsPanel({
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800"
               >
-                <FolderOpen className="h-4 w-4 text-amber-300" /> Apri su Drive
+                <FolderOpen className="h-4 w-4 text-amber-300" /> {inSubfolder ? 'Questa cartella su Drive' : 'Apri su Drive'}
               </a>
             ) : (
               <button
@@ -226,6 +281,7 @@ export function EntityDocumentsPanel({
                 {busy === 'folder' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Folder className="h-4 w-4 text-amber-300" />} Crea cartella su Drive
               </button>
             ))}
+          {!inSubfolder && (
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
@@ -235,6 +291,7 @@ export function EntityDocumentsPanel({
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             Carica file
           </button>
+          )}
         </div>
         <input
           ref={inputRef}
@@ -263,7 +320,33 @@ export function EntityDocumentsPanel({
           per averli in una cartella condivisibile.
         </p>
       )}
-      {drive.connected && (drive.localCount || 0) > 0 && (
+      {inSubfolder && (
+        <nav aria-label="Cartella aperta" className="flex flex-wrap items-center gap-1 text-sm">
+          <button
+            type="button"
+            onClick={() => load(path.slice(0, -1))}
+            className="mr-1 inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-800"
+          >
+            <ChevronLeft className="h-4 w-4" /> Indietro
+          </button>
+          <button type="button" onClick={() => load([])} className="text-blue-300 hover:underline">
+            Documenti
+          </button>
+          {path.map((c, i) => (
+            <React.Fragment key={c.id}>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-500" />
+              {i === path.length - 1 ? (
+                <span className="font-medium text-white">{c.name}</span>
+              ) : (
+                <button type="button" onClick={() => load(path.slice(0, i + 1))} className="text-blue-300 hover:underline">
+                  {c.name}
+                </button>
+              )}
+            </React.Fragment>
+          ))}
+        </nav>
+      )}
+      {!inSubfolder && drive.connected && (drive.localCount || 0) > 0 && (
         <p className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-100">
           {drive.localCount === 1 ? '1 documento è' : `${drive.localCount} documenti sono`} ancora solo nel CRM.
           <button
@@ -296,6 +379,10 @@ export function EntityDocumentsPanel({
         <p className="flex items-center gap-2 text-xs text-slate-400">
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> Caricamento…
         </p>
+      ) : docs.length === 0 && inSubfolder ? (
+        <p className="rounded-lg border border-dashed border-slate-700 px-3 py-5 text-center text-sm text-slate-400">
+          Cartella vuota. Per aggiungere file qui usa «Questa cartella su Drive».
+        </p>
       ) : docs.length === 0 ? (
         <button
           type="button"
@@ -316,6 +403,12 @@ export function EntityDocumentsPanel({
             const fromDrive = d.source === 'drive';
             return (
               <li key={d.id} className="flex items-center gap-3 px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => openItem(d)}
+                  disabled={!d.isFolder && !preview(d) && fromDrive}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left hover:bg-slate-900/60 disabled:cursor-default disabled:hover:bg-transparent"
+                >
                 <Icon
                   className={cn(
                     'h-5 w-5 shrink-0',
@@ -332,14 +425,16 @@ export function EntityDocumentsPanel({
                       formatDate(d.createdAt),
                       d.uploaderName,
                       d.fromProspect ? 'dal prospect' : null,
-                      fromDrive ? 'messo da Drive' : null,
+                      fromDrive && !inSubfolder ? 'messo da Drive' : null,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
                 </div>
+                {d.isFolder && <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
+                </button>
                 <div className="flex shrink-0 items-center gap-1.5">
-                  {d.webViewLink && (
+                  {d.webViewLink && !d.isFolder && (
                     <a href={d.webViewLink} target="_blank" rel="noreferrer" className={iconBtn} title="Apri su Drive">
                       <ExternalLink className="h-4 w-4" />
                       <span className="sr-only">Apri su Drive {d.originalName}</span>
@@ -347,11 +442,11 @@ export function EntityDocumentsPanel({
                   )}
                   {!fromDrive && (
                     <>
-                      {VIEWABLE.has(d.mimeType) && !d.webViewLink && (
-                        <a href={`/api/documents/${d.id}/download?inline=1`} target="_blank" rel="noreferrer" className={iconBtn}>
+                      {preview(d) && (
+                        <button type="button" onClick={() => setViewer(preview(d))} className={iconBtn}>
                           <Eye className="h-4 w-4" />
                           <span className="sr-only">Apri {d.originalName}</span>
-                        </a>
+                        </button>
                       )}
                       <a href={`/api/documents/${d.id}/download`} className={iconBtn}>
                         <Download className="h-4 w-4" />
@@ -368,6 +463,46 @@ export function EntityDocumentsPanel({
             );
           })}
         </ul>
+      )}
+
+      {viewer && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={viewer.name}
+          className="fixed inset-0 z-[80] flex flex-col bg-slate-950/95 p-2 sm:p-4"
+          onClick={() => setViewer(null)}
+        >
+          <div className="mb-2 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            <p className="min-w-0 flex-1 truncate text-sm font-medium text-white" title={viewer.name}>
+              {viewer.name}
+            </p>
+            {viewer.driveLink && (
+              <a
+                href={viewer.driveLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Apri su Drive
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setViewer(null)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm text-white hover:bg-slate-700"
+            >
+              <X className="h-4 w-4" /> Chiudi
+            </button>
+          </div>
+          <iframe
+            src={viewer.src}
+            title={viewer.name}
+            className="min-h-0 w-full flex-1 rounded-lg border border-slate-800 bg-white"
+            allow="autoplay"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
     </section>
   );
