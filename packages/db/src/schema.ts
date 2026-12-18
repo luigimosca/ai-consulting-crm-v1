@@ -1670,6 +1670,42 @@ export const projectContacts = sqliteTable(
 );
 export type ProjectContact = typeof projectContacts.$inferSelect;
 
+/**
+ * Creditori di un progetto (es. liquidazione): importo alla data di partenza e oggi,
+ * stato della posizione, privilegio, procedure e note di verifica. Importi in centesimi.
+ */
+export const projectCreditors = sqliteTable(
+  'project_creditors',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id),
+    name: text('name').notNull(),
+    category: text('category'),
+    leadId: text('lead_id').references(() => leads.id),
+    companyId: text('company_id').references(() => companies.id),
+    amountStartCents: integer('amount_start_cents'),
+    amountCurrentCents: integer('amount_current_cents'),
+    amountDate: text('amount_date'),
+    state: text('state').notNull().default('aperto'),
+    privilege: text('privilege'),
+    procedureNotes: text('procedure_notes'),
+    changeReason: text('change_reason'),
+    source: text('source'),
+    reliability: text('reliability'),
+    toVerify: text('to_verify'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdBy: text('created_by'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => ({
+    projectIdx: index('project_creditors_project_idx').on(table.projectId),
+  })
+);
+export type ProjectCreditor = typeof projectCreditors.$inferSelect;
+
 export const crmReminders = sqliteTable(
   'crm_reminders',
   {

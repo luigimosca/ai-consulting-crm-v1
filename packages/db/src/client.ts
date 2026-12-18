@@ -1361,6 +1361,8 @@ export function initDatabase() {
     `CREATE TABLE IF NOT EXISTS google_drive_connection (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, google_email TEXT NOT NULL, refresh_token_enc TEXT NOT NULL, access_token_enc TEXT, access_token_expires_at TEXT, scope TEXT, status TEXT NOT NULL DEFAULT 'active', last_error TEXT, root_folder_id TEXT, projects_folder_id TEXT, contacts_folder_id TEXT, connected_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
     'CREATE TABLE IF NOT EXISTS drive_folders (id TEXT PRIMARY KEY, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, folder_id TEXT NOT NULL, created_at TEXT NOT NULL)',
     'CREATE UNIQUE INDEX IF NOT EXISTS drive_folders_entity_idx ON drive_folders(entity_type, entity_id)',
+    `CREATE TABLE IF NOT EXISTS project_creditors (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), name TEXT NOT NULL, category TEXT, lead_id TEXT REFERENCES leads(id), company_id TEXT REFERENCES companies(id), amount_start_cents INTEGER, amount_current_cents INTEGER, amount_date TEXT, state TEXT NOT NULL DEFAULT 'aperto', privilege TEXT, procedure_notes TEXT, change_reason TEXT, source TEXT, reliability TEXT, to_verify TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    'CREATE INDEX IF NOT EXISTS project_creditors_project_idx ON project_creditors(project_id)',
   ];
   for (const m of migrations) {
     try {
