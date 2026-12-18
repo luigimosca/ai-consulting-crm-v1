@@ -56,7 +56,10 @@ export const GOOGLE_CONTACTS_SCOPE = 'https://www.googleapis.com/auth/contacts';
  * 'login' signs the user into the CRM; 'calendar' links the Google Calendar of
  * the already signed-in user `userId` (offline access, refresh token).
  */
-export type GoogleOAuthPurpose = 'login' | 'calendar' | 'contacts';
+export type GoogleOAuthPurpose = 'login' | 'calendar' | 'contacts' | 'drive';
+
+export const GOOGLE_DRIVE_SCOPES =
+  'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.file';
 
 export interface GoogleOAuthState {
   state: string;
@@ -107,6 +110,12 @@ export function buildAuthorizationUrl(
     params.set('include_granted_scopes', 'true');
     params.set('prompt', 'consent select_account');
   }
+  if (s.purpose === 'drive') {
+    params.set('scope', `openid email ${GOOGLE_DRIVE_SCOPES}`);
+    params.set('access_type', 'offline');
+    params.set('include_granted_scopes', 'true');
+    params.set('prompt', 'consent select_account');
+  }
   if (s.purpose === 'contacts') {
     params.set('scope', `openid email ${GOOGLE_CONTACTS_SCOPE}`);
     params.set('access_type', 'offline');
@@ -128,7 +137,13 @@ export function parseOAuthState(raw: string | undefined): GoogleOAuthState | nul
       typeof parsed?.redirect === 'string'
     ) {
       const purpose: GoogleOAuthPurpose =
-        parsed.purpose === 'calendar' ? 'calendar' : parsed.purpose === 'contacts' ? 'contacts' : 'login';
+        parsed.purpose === 'calendar'
+          ? 'calendar'
+          : parsed.purpose === 'contacts'
+            ? 'contacts'
+            : parsed.purpose === 'drive'
+              ? 'drive'
+              : 'login';
       return {
         state: parsed.state,
         nonce: parsed.nonce,

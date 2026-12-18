@@ -53,6 +53,7 @@ import { ProjectMarketingTab } from '@/components/crm/ProjectMarketingTab';
 import { ProjectTasksPanel, todayKey, dueState, formatDueLabel, personKeyOf, type ProjectPersonOption } from '@/components/crm/ProjectTasksPanel';
 import { ProjectQuotesPanel } from '@/components/crm/ProjectQuotesPanel';
 import { ContactPicker } from '@/components/crm/ContactPicker';
+import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { ProjectPeopleTab } from '@/components/crm/ProjectPeopleTab';
 
 export default function ProjectDetailPage({
@@ -1364,76 +1365,8 @@ export default function ProjectDetailPage({
         />
       )}
 
-      {/* TAB 4: DOCUMENTI & FILE */}
-      {activeTab === 'documents' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="text-base font-bold text-white">Documenti & Vault del Progetto</h3>
-              <p className="text-xs text-slate-400">
-                Brief, contratti, deliverable, specifiche tecniche archiviati in modo sicuro.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              onClick={() => setIsDocModalOpen(true)}
-              className="text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-500"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              <span>Carica Documento</span>
-            </Button>
-          </div>
-
-          <Card className="bg-slate-950 border-slate-800 shadow-xl overflow-hidden">
-            <div className="divide-y divide-slate-800">
-              {documents.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-xs">
-                  Nessun documento caricato per questo progetto.
-                </div>
-              ) : (
-                documents.map((doc: any) => (
-                  <div key={doc.id} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-900/40 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-lg bg-emerald-950/50 border border-emerald-700/60 flex items-center justify-center text-emerald-400 shrink-0">
-                        <FileText className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <h4 className="text-xs font-semibold text-slate-200">{doc.title}</h4>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 mt-0.5">
-                          <span className="font-mono">{doc.originalName}</span>
-                          <span>•</span>
-                          <span className="font-mono">{(doc.fileSize / 1024).toFixed(1)} KB</span>
-                          <span>•</span>
-                          <span className="capitalize">{doc.category}</span>
-                          <span>•</span>
-                          <span>{doc.createdAt?.slice(0, 10)}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <a href={`/api/documents/${doc.id}/download`} target="_blank" rel="noreferrer">
-                        <Button size="sm" variant="outline" className="text-xs gap-1">
-                          <Download className="h-3.5 w-3.5" />
-                          <span>Scarica</span>
-                        </Button>
-                      </a>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => handleDeleteDocument(doc.id)}
-                        className="text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 p-1.5 h-8 w-8"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </Card>
-        </div>
-      )}
+      {/* TAB 4: DOCUMENTI & FILE (su Google Drive se collegato) */}
+      {activeTab === 'documents' && <EntityDocumentsPanel entityType="project" entityId={project.id} />}
 
       {/* TAB 5: MATERIALI & RICHIESTE CLIENTE */}
       {activeTab === 'materials' && (

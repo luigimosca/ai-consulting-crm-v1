@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { GoogleDrivePanel } from '@/components/crm/GoogleDrivePanel';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -166,6 +167,8 @@ export default function GlobalDocumentsPage() {
           <span>Carica File nel Vault</span>
         </Button>
       </div>
+
+      <GoogleDrivePanel />
 
       {/* Filter Bar */}
       <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-3 shadow-sm">

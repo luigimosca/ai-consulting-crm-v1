@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { driveIdOf, isDriveKey, trashFile } from '@/lib/google-drive';
 import { db, documents, users } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { requireAuth, canUserAccessDocument } from '@/lib/auth';
@@ -70,6 +71,15 @@ export async function DELETE(
     }
 
     const now = new Date().toISOString();
+
+    // File del CRM su Google Drive: va nel cestino di Drive (recuperabile per 30 giorni)
+    if (isDriveKey(doc.storageKey)) {
+      try {
+        await trashFile(driveIdOf(doc.storageKey));
+      } catch (e) {
+        console.warn('Google Drive: cestinamento non riuscito', e);
+      }
+    }
 
     // Soft delete / archive
     db.update(documents)

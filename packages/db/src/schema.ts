@@ -660,6 +660,40 @@ export const documents = sqliteTable(
   })
 );
 
+/** Google Drive del team: un solo collegamento (riga 'org'), fatto da un amministratore. */
+export const googleDriveConnection = sqliteTable('google_drive_connection', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').notNull(),
+  googleEmail: text('google_email').notNull(),
+  refreshTokenEnc: text('refresh_token_enc').notNull(),
+  accessTokenEnc: text('access_token_enc'),
+  accessTokenExpiresAt: text('access_token_expires_at'),
+  scope: text('scope'),
+  status: text('status').notNull().default('active'),
+  lastError: text('last_error'),
+  rootFolderId: text('root_folder_id'),
+  projectsFolderId: text('projects_folder_id'),
+  contactsFolderId: text('contacts_folder_id'),
+  connectedAt: text('connected_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+export type GoogleDriveConnection = typeof googleDriveConnection.$inferSelect;
+
+/** Cartella Drive di un progetto, prospect/partner o cliente. */
+export const driveFolders = sqliteTable(
+  'drive_folders',
+  {
+    id: text('id').primaryKey(),
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    folderId: text('folder_id').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => ({
+    entityIdx: uniqueIndex('drive_folders_entity_idx').on(table.entityType, table.entityId),
+  })
+);
+
 export const activityLog = sqliteTable(
   'activity_log',
   {

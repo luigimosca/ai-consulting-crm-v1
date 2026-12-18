@@ -3,6 +3,59 @@ import { db, documents, users, leads, companies } from '@ai-crm/db';
 import { eq, desc, and } from 'drizzle-orm';
 import { requireAuth, canUserAccessDocument } from '@/lib/auth';
 import { getAccessScope } from '@/lib/access-scope';
+import { activeDriveConnection, DRIVE_KEY_PREFIX, existingFolderId, folderUrl, listFolder } from '@/lib/google-drive';
+import { canSeeEntityDocs, countLocalDocs, isDriveEntity } from '@/lib/drive-documents';
+
+/**
+ * Aggiunge ai documenti della scheda quelli presenti nella sua cartella Google Drive
+ * (anche messi direttamente da Drive) e lo stato del collegamento.
+ */
+async function withDrive<T extends { storageKey: string; id: string }>(
+  docs: T[],
+  user: { userId: string; role: string },
+  entityType: string | null,
+  entityId: string | null
+) {
+  const conn = activeDriveConnection();
+  if (!entityType || !entityId || !isDriveEntity(entityType) || !canSeeEntityDocs(user, entityType, entityId)) {
+    return { documents: docs, drive: { connected: !!conn } };
+  }
+  const folderId = conn ? existingFolderId(entityType, entityId) : null;
+  const drive = {
+    connected: !!conn,
+    folderUrl: folderId ? folderUrl(folderId) : null,
+    localCount: conn ? countLocalDocs({ entityType, entityId }) : 0,
+    error: null as string | null,
+  };
+  if (!conn || !folderId) return { documents: docs, drive };
+  try {
+    const files = await listFolder(folderId);
+    const byId = new Map(files.map((f) => [f.id, f]));
+    const known = new Set(docs.filter((d) => d.storageKey.startsWith(DRIVE_KEY_PREFIX)).map((d) => d.storageKey.slice(DRIVE_KEY_PREFIX.length)));
+    const crmDocs = docs.map((d) => {
+      const f = d.storageKey.startsWith(DRIVE_KEY_PREFIX) ? byId.get(d.storageKey.slice(DRIVE_KEY_PREFIX.length)) : undefined;
+      return { ...d, source: 'crm' as const, webViewLink: f?.webViewLink ?? null, ...(f ? { originalName: f.name } : {}) };
+    });
+    const fromDrive = files
+      .filter((f) => !known.has(f.id))
+      .map((f) => ({
+        id: `gdrive:${f.id}`,
+        originalName: f.name,
+        mimeType: f.mimeType,
+        sizeBytes: f.size,
+        createdAt: f.modifiedTime,
+        uploaderName: f.modifiedBy,
+        source: 'drive' as const,
+        isFolder: f.isFolder,
+        webViewLink: f.webViewLink,
+      }));
+    return { documents: [...crmDocs, ...fromDrive], drive };
+  } catch (e: any) {
+    drive.error = 'Google Drive non risponde: vedi solo i documenti salvati nel CRM.';
+    console.warn('Google Drive: elenco non riuscito', e?.message);
+    return { documents: docs, drive };
+  }
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -55,12 +108,15 @@ export async function GET(request: Request) {
               .map((l) => l.id)
           : []
       );
-      return NextResponse.json({
-        success: true,
-        documents: allDocs
+      const merged = await withDrive(
+        allDocs
           .filter((d) => (d.entityType === 'company' && d.entityId === entityId) || (d.entityType === 'lead' && leadIds.has(d.entityId)))
           .map((d) => ({ ...d, fromProspect: d.entityType === 'lead' })),
-      });
+        user,
+        entityType,
+        entityId
+      );
+      return NextResponse.json({ success: true, ...merged });
     }
 
     // Accesso limitato: solo i file delle schede e dei progetti assegnati
@@ -85,6 +141,9 @@ export async function GET(request: Request) {
       );
     }
 
+    if (entityType && entityId && !q) {
+      return NextResponse.json({ success: true, ...(await withDrive(allDocs, user, entityType, entityId)) });
+    }
     return NextResponse.json({ success: true, documents: allDocs });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {

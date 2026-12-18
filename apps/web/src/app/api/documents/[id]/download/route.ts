@@ -3,6 +3,7 @@ import { db, documents } from '@ai-crm/db';
 import { eq } from 'drizzle-orm';
 import { requireAuth, canUserAccessDocument } from '@/lib/auth';
 import { getStorageProvider } from '@/lib/storage';
+import { downloadFile, driveIdOf, isDriveKey } from '@/lib/google-drive';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,8 +28,9 @@ export async function GET(
       );
     }
 
-    const storageProvider = getStorageProvider();
-    const fileResult = await storageProvider.download(doc.storageKey);
+    const fileResult = isDriveKey(doc.storageKey)
+      ? await downloadFile(driveIdOf(doc.storageKey)).then((b) => (b ? { buffer: b } : null))
+      : await getStorageProvider().download(doc.storageKey);
 
     if (!fileResult) {
       return NextResponse.json({ error: 'File fisico non presente sullo storage' }, { status: 404 });
@@ -37,7 +39,7 @@ export async function GET(
     // Set download headers
     const headers = new Headers();
     headers.set('Content-Type', doc.mimeType || 'application/octet-stream');
-    headers.set('Content-Length', doc.sizeBytes.toString());
+    headers.set('Content-Length', fileResult.buffer.length.toString());
     // ?inline=1 apre PDF e immagini direttamente nel browser (utile in videochiamata)
     const inlineSafe = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(doc.mimeType);
     const wantsInline = new URL(request.url).searchParams.get('inline') === '1' && inlineSafe;

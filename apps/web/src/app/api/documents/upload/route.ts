@@ -7,7 +7,8 @@ import {
   canUserEditTask,
   canUserAccessClientRequest,
 } from '@/lib/auth';
-import { getStorageProvider } from '@/lib/storage';
+import { storeDocument } from '@/lib/drive-documents';
+import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from '@/lib/storage';
 import { getAccessScope } from '@/lib/access-scope';
 import { logActivity } from '@/lib/activity-logger';
 
@@ -66,14 +67,12 @@ export async function POST(request: Request) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    const storageProvider = getStorageProvider();
-    const uploadResult = await storageProvider.upload({
-      buffer,
-      originalName: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      entityType,
-      entityId,
-    });
+    const mimeType = file.type || 'application/octet-stream';
+    if (buffer.length > MAX_FILE_SIZE_BYTES) throw new Error('File size exceeds maximum limit');
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) throw new Error(`MIME type '${mimeType}' is not allowed`);
+    // Progetti e schede vanno nella loro cartella di Google Drive, se collegato
+    const stored = await storeDocument({ buffer, originalName: file.name, mimeType, entityType, entityId });
+    const uploadResult = { ...stored, originalName: file.name, mimeType };
 
     const docId = `doc_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const now = new Date().toISOString();
@@ -112,7 +111,7 @@ export async function POST(request: Request) {
       },
     });
 
-    return NextResponse.json({ success: true, document: docRecord });
+    return NextResponse.json({ success: true, document: docRecord, driveWarning: stored.driveWarning || null });
   } catch (error: any) {
     if (error?.message === 'UNAUTHORIZED') {
       return NextResponse.json({ error: 'Non autorizzato' }, { status: 401 });
