@@ -174,7 +174,11 @@ export default function LeadsPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Impossibile salvare il prospect');
       if (data.alreadyExists) {
-        setCreateError(`"${data.lead?.companyName}" è già presente nel CRM.`);
+        setCreateError(
+          data.matchedBy
+            ? `Esiste già "${data.lead?.companyName}" con lo stesso ${data.matchedBy}: aprila dalla rubrica invece di crearne un'altra.`
+            : `"${data.lead?.companyName}" è già presente nel CRM.`
+        );
         return;
       }
       setIsCreateOpen(false);

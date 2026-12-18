@@ -120,7 +120,7 @@ export function ContactPicker({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Importazione da Google non riuscita');
-      let leadId: string | null = data.created?.[0]?.id || null;
+      let leadId: string | null = data.created?.[0]?.id || data.merged?.[0]?.id || null;
       if (!leadId) {
         // Già importato nel frattempo: lo ritrovo
         const again = await fetch(`/api/integrations/google-contacts/import?q=${encodeURIComponent(g.name)}`, { cache: 'no-store' }).then((r) => r.json());

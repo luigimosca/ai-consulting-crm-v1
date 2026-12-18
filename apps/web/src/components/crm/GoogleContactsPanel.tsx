@@ -194,7 +194,11 @@ export function GoogleContactsPanel({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Importazione non riuscita');
       const n = data.created?.length || 0;
-      setMessage({ tone: 'ok', text: n === 1 ? `Importato: ${data.created[0].companyName}.` : `Importati ${n} contatti.` });
+      const m = data.merged?.length || 0;
+      const parts: string[] = [];
+      if (n) parts.push(n === 1 ? `Importato: ${data.created[0].companyName}.` : `Importati ${n} contatti.`);
+      if (m) parts.push(m === 1 ? `${data.merged[0].companyName} era già nel CRM: ho aggiornato la sua scheda.` : `${m} erano già nel CRM: ho aggiornato le loro schede.`);
+      setMessage({ tone: 'ok', text: parts.join(' ') || 'Nessun contatto nuovo da importare.' });
       setSelected({});
       onImported();
       loadContacts(query);

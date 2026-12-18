@@ -272,7 +272,7 @@ export default function RubricaPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Importazione non riuscita');
-      const created = data.created?.[0];
+      const created = data.created?.[0] || data.merged?.[0];
       if (!created) throw new Error('Questo contatto è già nel CRM: cercalo in rubrica.');
       load(true);
       completeUnknown(created.id, googleLabel(g));

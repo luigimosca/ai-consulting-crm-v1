@@ -24,6 +24,7 @@ import {
 import type { GoogleContactsConnection, GoogleContactLink } from '@ai-crm/db';
 import { and, eq } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
+import { findExistingLead } from './lead-duplicates';
 import { GOOGLE_CONTACTS_SCOPE, getGoogleConfig } from './google-oauth';
 import { decryptSecret, encryptSecret } from './google-calendar';
 
@@ -773,7 +774,10 @@ export async function listImportableContacts(
       .filter((l) => l.entityType === 'lead')
       .map((l) => [l.resourceName, l.entityId])
   );
-  const allLeads = db.select({ id: leads.id, companyName: leads.companyName, phone: leads.phone, email: leads.email }).from(leads).all();
+  const allLeads = db
+    .select({ id: leads.id, companyName: leads.companyName, contactName: leads.contactName, phone: leads.phone, email: leads.email })
+    .from(leads)
+    .all();
   const leadById = new Map(allLeads.map((l) => [l.id, l]));
   const leadByPhone = new Map(allLeads.filter((l) => l.phone).map((l) => [normalizePhone(l.phone), l]));
   const leadByEmail = new Map(allLeads.filter((l) => l.email).map((l) => [normalizeEmail(l.email), l]));
@@ -792,6 +796,8 @@ export async function listImportableContacts(
         (linked && leadById.get(linked)) ||
         (p.phoneNumbers || []).map((x) => leadByPhone.get(normalizePhone(x.value))).find(Boolean) ||
         (p.emailAddresses || []).map((x) => leadByEmail.get(normalizeEmail(x.value))).find(Boolean) ||
+        // Stessa persona già in CRM senza telefono né email: la riconosciamo da nome e cognome
+        findExistingLead({ names: [personName(p) || p.organizations?.[0]?.name] }, allLeads)?.lead ||
         null;
       return {
         resourceName: p.resourceName,
@@ -816,18 +822,45 @@ export async function listImportableContacts(
 export async function importContactsAsLeads(
   userId: string,
   items: Array<{ resourceName: string; leadType?: 'prospect' | 'partner'; referredByLeadId?: string | null }>
-): Promise<{ created: Array<{ id: string; companyName: string }>; skipped: number }> {
+): Promise<{ created: Array<{ id: string; companyName: string }>; merged: Array<{ id: string; companyName: string }>; skipped: number }> {
   const conn = getContactsConnection(userId);
   if (!conn || conn.status !== 'active') throw new GoogleContactsError('Google Contatti non collegato');
   const importable = await listImportableContacts(userId);
   const byResource = new Map(importable.map((c) => [c.resourceName, c]));
 
   const created: Array<{ id: string; companyName: string }> = [];
+  const merged: Array<{ id: string; companyName: string }> = [];
   let skipped = 0;
   for (const item of items) {
     const c = byResource.get(item.resourceName);
-    if (!c || c.inCrm) {
+    if (!c) {
       skipped += 1;
+      continue;
+    }
+    if (c.inCrm) {
+      // Niente doppione: completiamo la scheda che c'è già con telefono/email mancanti e la colleghiamo al contatto
+      const existing = db.select().from(leads).where(eq(leads.id, c.inCrm.id)).get();
+      if (existing) {
+        const fill: Record<string, string> = {};
+        if (!existing.phone && c.phone) fill.phone = c.phone;
+        if (!existing.email && c.email) fill.email = c.email;
+        if (Object.keys(fill).length) {
+          db.update(leads).set({ ...fill, updatedAt: new Date().toISOString() }).where(eq(leads.id, existing.id)).run();
+        }
+        if (!getLink(userId, 'lead', existing.id)) {
+          saveLink(userId, 'lead', existing.id, {
+            resourceName: c.resourceName,
+            etag: null,
+            hash: '',
+            phone: null,
+            email: null,
+            createdByCrm: false,
+          });
+        }
+        merged.push({ id: existing.id, companyName: existing.companyName });
+      } else {
+        skipped += 1;
+      }
       continue;
     }
     const now = new Date().toISOString();
@@ -865,6 +898,6 @@ export async function importContactsAsLeads(
     });
     created.push({ id, companyName });
   }
-  for (const c of created) scheduleGoogleContactSync('lead', c.id);
-  return { created, skipped };
+  for (const c of [...created, ...merged]) scheduleGoogleContactSync('lead', c.id);
+  return { created, merged, skipped };
 }

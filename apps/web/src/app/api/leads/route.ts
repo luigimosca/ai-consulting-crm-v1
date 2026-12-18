@@ -5,6 +5,7 @@ import { desc, eq, and, sql } from 'drizzle-orm';
 import { calculateScore } from '@ai-crm/ai';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
+import { findExistingLead } from '@/lib/lead-duplicates';
 import { getAccessScope, limitLead } from '@/lib/access-scope';
 
 export const dynamic = 'force-dynamic';
@@ -220,6 +221,19 @@ export async function POST(request: Request) {
         alreadyExists: true,
         lead: matchedLead,
         message: 'Lead già presente nel CRM',
+      });
+    }
+
+    // Stessa persona con un altro nome scheda: stesso telefono, stessa email o stesso nome e cognome
+    // Il nome della persona, se c'è: due persone dello stesso studio non sono un doppione
+    const same = findExistingLead({ names: [contactName || companyName], phones: [phone], emails: [email] });
+    if (same) {
+      return NextResponse.json({
+        success: true,
+        alreadyExists: true,
+        matchedBy: same.reason,
+        lead: { id: same.lead.id, companyName: same.lead.companyName },
+        message: `Esiste già una scheda con lo stesso ${same.reason}`,
       });
     }
 

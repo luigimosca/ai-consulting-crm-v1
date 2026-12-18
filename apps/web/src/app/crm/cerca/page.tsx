@@ -124,7 +124,7 @@ export default function CercaPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Importazione non riuscita');
-      const id = data.created?.[0]?.id;
+      const id = data.created?.[0]?.id || data.merged?.[0]?.id;
       if (id) router.push(`/crm/leads/${id}`);
       else throw new Error('Contatto già presente: cercalo di nuovo');
     } catch (e: any) {
