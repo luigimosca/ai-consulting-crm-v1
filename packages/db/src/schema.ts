@@ -1706,6 +1706,25 @@ export const projectCreditors = sqliteTable(
 );
 export type ProjectCreditor = typeof projectCreditors.$inferSelect;
 
+/** Note datate di una scheda contatto (prospect o cliente): compaiono nella cronologia. */
+export const contactNotes = sqliteTable(
+  'contact_notes',
+  {
+    id: text('id').primaryKey(),
+    leadId: text('lead_id').references(() => leads.id),
+    companyId: text('company_id').references(() => companies.id),
+    body: text('body').notNull(),
+    createdBy: text('created_by').notNull().references(() => users.id),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (t) => ({
+    leadIdx: index('contact_notes_lead_idx').on(t.leadId),
+    companyIdx: index('contact_notes_company_idx').on(t.companyId),
+  })
+);
+export type ContactNote = typeof contactNotes.$inferSelect;
+
 export const crmReminders = sqliteTable(
   'crm_reminders',
   {

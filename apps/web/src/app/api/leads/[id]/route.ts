@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireApiUser } from '@/lib/auth';
+import { logActivity } from '@/lib/activity-logger';
 import { getAccessScope, limitLead, LIMITED_LEAD_READONLY_FIELDS } from '@/lib/access-scope';
 import { syncLeadNextStepCallback } from '@/lib/lead-next-step';
 import { scheduleGoogleContactSync } from '@/lib/google-contacts';
@@ -190,6 +191,17 @@ export async function PATCH(
     }
 
     db.update(leads).set(updates).where(eq(leads.id, id)).run();
+    // Il cambio di fase finisce nella cronologia della scheda
+    if (status && status !== lead.status) {
+      await logActivity({
+        entityType: 'lead',
+        entityId: id,
+        action: 'lead_status_changed',
+        performedBy: auth.userId,
+        before: { status: lead.status },
+        after: { status },
+      });
+    }
     if (
       status !== undefined ||
       body.nextAction !== undefined ||

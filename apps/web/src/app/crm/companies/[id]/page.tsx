@@ -40,6 +40,8 @@ import { MarketingCampaignsTab } from '@/components/crm/MarketingCampaignsTab';
 import { LeadActivitiesTab } from '@/components/crm/LeadActivitiesTab';
 import { PhoneCall } from 'lucide-react';
 import { CallLink } from '@/components/crm/CallTracker';
+import { ContactTimeline } from '@/components/crm/ContactTimeline';
+import { ContactQuickActions } from '@/components/crm/ContactQuickActions';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
 
@@ -262,7 +264,7 @@ export default function CompanyDetailPage({
           }`}
         >
           <Building2 className="h-3.5 w-3.5" />
-          <span>Panoramica Anagrafica</span>
+          <span>Scheda e cronologia</span>
         </button>
 
         <button
@@ -353,11 +355,12 @@ export default function CompanyDetailPage({
 
       {/* TAB CONTENT: OVERVIEW */}
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Main Info */}
-          <Card className="bg-slate-950 border-slate-800 md:col-span-2 p-6 space-y-6">
-            <h2 className="text-base font-semibold text-white">Dati Aziendali & Fiscali</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)_320px]">
+          {/* Destra: dati aziendali e fiscali */}
+          <div className="order-2 min-w-0 space-y-4 lg:col-start-1 lg:row-start-2 xl:col-start-3 xl:row-start-1">
+          <Card className="bg-slate-950 border-slate-800 p-4 space-y-4">
+            <h2 className="text-base font-semibold text-white">Dati aziendali e fiscali</h2>
+            <div className="grid grid-cols-1 gap-3 text-sm">
               <div>
                 <span className="text-xs text-slate-500 block">Nome Commerciale</span>
                 <span className="font-semibold text-slate-200">{company.name}</span>
@@ -419,9 +422,20 @@ export default function CompanyDetailPage({
             )}
           </Card>
 
-          {/* Quick Contact & Links */}
-          <Card className="bg-slate-950 border-slate-800 p-6 space-y-6 h-fit">
-            <h2 className="text-base font-semibold text-white">Contatti & Canali</h2>
+          <EntityDocumentsPanel entityType="company" entityId={id} />
+          </div>
+
+          {/* Centro: cronologia unica */}
+          <div className="order-3 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 xl:row-span-1">
+            <h2 className="mb-3 text-base font-bold text-white">Cronologia</h2>
+            <ContactTimeline type="company" id={id} />
+          </div>
+
+          {/* Sinistra: contatti e azioni rapide */}
+          <div className="order-1 min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
+          <Card className="bg-slate-950 border-slate-800 p-4 space-y-4 h-fit">
+            <h2 className="text-base font-semibold text-white">Contatti</h2>
+            <ContactQuickActions companyId={company.id} name={company.name} phone={company.phone} email={company.email} />
             <div className="space-y-3.5 text-xs">
               {company.website && (
                 <div className="flex items-start gap-2.5">
@@ -491,8 +505,8 @@ export default function CompanyDetailPage({
               </div>
             </div>
           </Card>
-          <EntityDocumentsPanel entityType="company" entityId={id} className="md:col-span-3" />
-          <EntityAccessSection entityType="company" entityId={id} className="md:col-span-3" />
+          <EntityAccessSection entityType="company" entityId={id} />
+          </div>
         </div>
       )}
 

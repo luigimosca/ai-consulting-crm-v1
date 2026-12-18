@@ -17,6 +17,8 @@ import { Select } from '@/components/ui/Select';
 import { Input } from '@/components/ui/Input';
 import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
 import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
+import { ContactTimeline } from '@/components/crm/ContactTimeline';
+import { ContactQuickActions } from '@/components/crm/ContactQuickActions';
 import { LeadPartnerSection } from '@/components/crm/LeadPartnerSection';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
@@ -159,6 +161,20 @@ function formatRating(value: number): string {
   return value.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
+type SectionKey = 'activities' | 'enrichment' | 'audit' | 'reputation' | 'decision-makers' | 'outreach' | 'quotes' | 'marketing';
+
+/** Sezioni secondarie della scheda: chiuse finché non servono. */
+const SECTION_TABS: Array<{ key: SectionKey; label: string }> = [
+  { key: 'activities', label: 'Chiamate e appuntamenti' },
+  { key: 'quotes', label: 'Preventivi' },
+  { key: 'enrichment', label: 'Analisi AI' },
+  { key: 'audit', label: 'Punti deboli' },
+  { key: 'reputation', label: 'Recensioni' },
+  { key: 'decision-makers', label: 'Decisori' },
+  { key: 'outreach', label: 'Messaggio di primo contatto' },
+  { key: 'marketing', label: 'Campagne' },
+];
+
 export default function LeadDetailPage({
   params,
 }: {
@@ -179,7 +195,12 @@ export default function LeadDetailPage({
   const [outreachChannel, setOutreachChannel] = useState<'email' | 'whatsapp' | 'call'>('email');
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<'overview' | 'activities' | 'audit' | 'reputation' | 'decision-makers' | 'quotes' | 'marketing'>('overview');
+  const [activeTab, setActiveTab] = useState<SectionKey | null>(null);
+  /** Apre una delle altre sezioni e ci porta lì. */
+  const openSection = (key: SectionKey) => {
+    setActiveTab(key);
+    setTimeout(() => document.getElementById('altre-sezioni')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
   const [selectedDecisionMaker, setSelectedDecisionMaker] = useState<DecisionMakerItem | null>(null);
   const [quotesList, setQuotesList] = useState<any[]>([]);
   const [isCreatingQuoteModalOpen, setIsCreatingQuoteModalOpen] = useState(false);
@@ -701,9 +722,12 @@ export default function LeadDetailPage({
         </div>
       </div>
 
-      {/* Main Info Header Card */}
-      <Card className="bg-slate-900/90 border-slate-800 p-6 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+      {/* Scheda in tre colonne: chi è e azioni rapide · cronologia · trattativa */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[300px_minmax(0,1fr)] lg:items-start xl:grid-cols-[300px_minmax(0,1fr)_320px]">
+        {/* Sinistra: dati essenziali e pulsanti rapidi */}
+        <aside className="order-1 min-w-0 space-y-4 lg:col-start-1 lg:row-start-1" aria-label="Dati del contatto">
+          <Card className="bg-slate-900/90 border-slate-800 p-4 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
           <div className="flex items-start gap-4">
             <div className="h-14 w-14 rounded-2xl bg-gradient-to-tr from-blue-600/30 to-indigo-600/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shrink-0 shadow-lg">
               <Building2 className="h-7 w-7" />
@@ -737,20 +761,8 @@ export default function LeadDetailPage({
 
         </div>
 
-        {/* Trattativa: fase, prossimo passo, referente, valore, azioni */}
-        <LeadDealPanel lead={lead} onLeadChange={setLead} />
-
-        {/* Partner e segnalazioni */}
-        {!limited && <LeadPartnerSection lead={lead} onLeadChange={setLead} />}
-
-        {/* Documenti: presentazioni, offerte, brochure */}
-        <EntityDocumentsPanel entityType="lead" entityId={lead.id} />
-
-        {/* Chi può vedere la scheda (collaboratori con accesso limitato) */}
-        <EntityAccessSection entityType="lead" entityId={lead.id} />
-
         {/* Contact Info Pills Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-4 border-t border-slate-800 text-xs">
+        <div className="grid grid-cols-1 gap-2 text-xs">
           <div className="p-3 rounded-lg bg-slate-950/60 border border-slate-800/80 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 truncate">
               <Mail className="h-4 w-4 text-blue-400 shrink-0" />
@@ -793,6 +805,124 @@ export default function LeadDetailPage({
           </div>
         </div>
 
+            <ContactQuickActions leadId={lead.id} name={lead.companyName} phone={lead.phone} email={lead.email} />
+        {/* Inline Website & Contacts Editor Drawer */}
+        {isEditingWebsite && (
+          <div className="p-5 rounded-xl bg-slate-950 border border-blue-900/40 space-y-4 pt-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-2">
+                <Edit2 className="h-4 w-4" />
+                Aggiorna Sito Web e Contatti Aziendali
+              </h3>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDiscoverDomain}
+                isLoading={isDiscovering}
+                className="gap-1.5 text-xs text-purple-300 border-purple-800/60 hover:bg-purple-950/50"
+              >
+                <Search className="h-3.5 w-3.5" />
+                <span>Cerca Online con AI</span>
+              </Button>
+            </div>
+
+            {/* Discovery Suggestions Box */}
+            {discoveryResult && (
+              <div className="p-3 rounded-lg bg-purple-950/30 border border-purple-800/40 space-y-2 text-xs">
+                <span className="font-semibold text-purple-300 block">
+                  Presenze online scoperte per &ldquo;{lead.companyName}&rdquo;:
+                </span>
+                {discoveryResult.suggestedWebsites?.length > 0 ? (
+                  <div className="space-y-1">
+                    {discoveryResult.suggestedWebsites.map((s: any, idx: number) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setWebsiteInput(s.url)}
+                        className="w-full text-left p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/60 flex items-center justify-between text-blue-300 transition-colors"
+                      >
+                        <span className="truncate font-mono">{s.url}</span>
+                        <span className="text-[10px] text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded shrink-0">
+                          Applica URL &rarr;
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-slate-400">Nessun dominio certo trovato via probe diretta. Inserisci l&apos;URL manualmente.</p>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 text-xs">
+              <div className="space-y-1">
+                <label className="text-slate-400 block font-medium">URL Sito Web</label>
+                <input
+                  type="text"
+                  value={websiteInput}
+                  onChange={(e) => setWebsiteInput(e.target.value)}
+                  placeholder="https://www.azienda.it"
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white font-mono placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-slate-400 block font-medium">Telefono Ufficiale</label>
+                <input
+                  type="text"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder="+39 081 ..."
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-slate-400 block font-medium">Email di Contatto</label>
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="info@azienda.it"
+                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsEditingWebsite(false)}
+                className="text-slate-400 hover:text-white"
+              >
+                Annulla
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleSaveContacts(false)}
+                isLoading={isSavingContacts}
+              >
+                Salva Modifiche
+              </Button>
+              <Button
+                variant="glow"
+                size="sm"
+                onClick={() => handleSaveContacts(true)}
+                isLoading={isSavingContacts || isEnriching}
+                className="gap-1.5"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Salva & Avvia Enrichment</span>
+              </Button>
+            </div>
+          </div>
+        )}
+          </Card>
+        </aside>
+
+        {/* Social, note fisse, partner, accessi: sul telefono dopo la cronologia */}
+        <aside className="order-4 min-w-0 space-y-4 lg:col-start-1 lg:row-start-3 xl:row-start-2" aria-label="Altri dati">
         {/* Canali Social & Reputazione Online Verificata Strip */}
         <div className="p-4 rounded-xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-slate-800 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -873,227 +1003,91 @@ export default function LeadDetailPage({
 
         </div>
 
-        {/* Inline Website & Contacts Editor Drawer */}
-        {isEditingWebsite && (
-          <div className="p-5 rounded-xl bg-slate-950 border border-blue-900/40 space-y-4 pt-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-blue-400 flex items-center gap-2">
-                <Edit2 className="h-4 w-4" />
-                Aggiorna Sito Web e Contatti Aziendali
-              </h3>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleDiscoverDomain}
-                isLoading={isDiscovering}
-                className="gap-1.5 text-xs text-purple-300 border-purple-800/60 hover:bg-purple-950/50"
-              >
-                <Search className="h-3.5 w-3.5" />
-                <span>Cerca Online con AI</span>
-              </Button>
-            </div>
-
-            {/* Discovery Suggestions Box */}
-            {discoveryResult && (
-              <div className="p-3 rounded-lg bg-purple-950/30 border border-purple-800/40 space-y-2 text-xs">
-                <span className="font-semibold text-purple-300 block">
-                  Presenze online scoperte per &ldquo;{lead.companyName}&rdquo;:
-                </span>
-                {discoveryResult.suggestedWebsites?.length > 0 ? (
-                  <div className="space-y-1">
-                    {discoveryResult.suggestedWebsites.map((s: any, idx: number) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setWebsiteInput(s.url)}
-                        className="w-full text-left p-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/60 flex items-center justify-between text-blue-300 transition-colors"
-                      >
-                        <span className="truncate font-mono">{s.url}</span>
-                        <span className="text-[10px] text-emerald-400 bg-emerald-950 px-1.5 py-0.5 rounded shrink-0">
-                          Applica URL &rarr;
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-slate-400">Nessun dominio certo trovato via probe diretta. Inserisci l&apos;URL manualmente.</p>
-                )}
+            {/* Notes & Activity Card */}
+            <Card className="bg-slate-900/80 border-slate-800 p-5 space-y-3">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <FileText className="h-4 w-4 text-slate-400" />
+                Note fisse sulla scheda
+              </CardTitle>
+              <textarea
+                rows={4}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
+                placeholder="Cose da tenere sempre a vista: orari, preferenze, chi decide…"
+                value={notesText}
+                onChange={(e) => setNotesText(e.target.value)}
+              />
+              <div className="flex justify-end">
+                <Button size="sm" variant="secondary" onClick={handleSaveNotes}>
+                  Salva Note
+                </Button>
               </div>
+            </Card>
+          {!limited && <LeadPartnerSection lead={lead} onLeadChange={setLead} />}
+          <EntityDocumentsPanel entityType="lead" entityId={lead.id} />
+          <EntityAccessSection entityType="lead" entityId={lead.id} />
+        </aside>
+
+        {/* Centro: cronologia unica */}
+        <main className="order-3 min-w-0 lg:col-start-2 lg:row-span-3 lg:row-start-1 xl:row-span-2" aria-label="Cronologia">
+          <h2 className="mb-3 text-base font-bold text-white">Cronologia</h2>
+          <ContactTimeline type="lead" id={lead.id} />
+        </main>
+
+        {/* Destra: trattativa, prossimo passo, preventivi, documenti */}
+        <aside className="order-2 min-w-0 space-y-4 lg:col-start-1 lg:row-start-2 xl:col-start-3 xl:row-start-1 xl:row-span-2" aria-label="Trattativa">
+          <LeadDealPanel lead={lead} onLeadChange={setLead} stacked />
+            {/* Inbound Demo Requests Link */}
+            {demoRequests.length > 0 && (
+              <Card className="bg-purple-950/30 border-purple-800/40 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-purple-400 text-xs font-bold uppercase tracking-wider">
+                  <Calendar className="h-4 w-4" />
+                  <span>Richiesta Demo Inbound</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Questo contatto ha richiesto una demo tramite il sito web.
+                </p>
+                <div className="text-[11px] text-slate-400 space-y-1">
+                  <p>Data: <span className="text-slate-200 font-medium">{demoRequests[0].preferredDate || 'Prima possibile'}</span></p>
+                  <p>Team: <span className="text-slate-200 font-medium">{demoRequests[0].companySize || 'N/D'}</span></p>
+                </div>
+              </Card>
             )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="space-y-1">
-                <label className="text-slate-400 block font-medium">URL Sito Web</label>
-                <input
-                  type="text"
-                  value={websiteInput}
-                  onChange={(e) => setWebsiteInput(e.target.value)}
-                  placeholder="https://www.azienda.it"
-                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white font-mono placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-slate-400 block font-medium">Telefono Ufficiale</label>
-                <input
-                  type="text"
-                  value={phoneInput}
-                  onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="+39 081 ..."
-                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-slate-400 block font-medium">Email di Contatto</label>
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="info@azienda.it"
-                  className="w-full rounded-lg bg-slate-900 border border-slate-700 p-2 text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setIsEditingWebsite(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                Annulla
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleSaveContacts(false)}
-                isLoading={isSavingContacts}
-              >
-                Salva Modifiche
-              </Button>
-              <Button
-                variant="glow"
-                size="sm"
-                onClick={() => handleSaveContacts(true)}
-                isLoading={isSavingContacts || isEnriching}
-                className="gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Salva & Avvia Enrichment</span>
-              </Button>
-            </div>
-          </div>
-        )}
-      </Card>
-
-      {/* Main Tabs Navigation (Mobile Scrollable) */}
-      <div className="flex items-center gap-2 border-b border-slate-800 text-xs pb-1 overflow-x-auto whitespace-nowrap scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'overview'
-              ? 'bg-slate-900 text-white border-t-2 border-blue-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Sparkles className="h-4 w-4 text-blue-400" />
-          <span>Panoramica Lead & Outreach</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('activities')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'activities'
-              ? 'bg-slate-900 text-white border-t-2 border-emerald-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <PhoneCall className="h-4 w-4 text-emerald-400" />
-          <span>Attività & Chiamate</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('audit')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'audit'
-              ? 'bg-slate-900 text-white border-t-2 border-emerald-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Zap className="h-4 w-4 text-emerald-400" />
-          <span>Rapporto di Consulenza (Punti di Debolezza)</span>
-          {parsedPainPoints.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-900 text-rose-200 font-bold">
-              {parsedPainPoints.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('reputation')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'reputation'
-              ? 'bg-slate-900 text-white border-t-2 border-amber-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Star className="h-4 w-4 text-amber-400" />
-          <span>Audit Recensioni & Reputazione</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('decision-makers')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'decision-makers'
-              ? 'bg-slate-900 text-white border-t-2 border-indigo-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Users className="h-4 w-4 text-indigo-400" />
-          <span>Decisori & Organigramma</span>
-        </button>
-
-        <button
-          type="button"
-          hidden={limited}
-          onClick={() => setActiveTab('quotes')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'quotes'
-              ? 'bg-slate-900 text-white border-t-2 border-indigo-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Receipt className="h-4 w-4 text-indigo-400" />
-          <span>Preventivi & Ciclo Operativo</span>
-          {quotesList.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-900 text-indigo-200 font-bold">
-              {quotesList.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          hidden={limited}
-          onClick={() => setActiveTab('marketing')}
-          className={`px-4 py-2.5 rounded-t-lg font-semibold transition-colors flex items-center gap-2 ${
-            activeTab === 'marketing'
-              ? 'bg-slate-900 text-white border-t-2 border-purple-500'
-              : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
-          }`}
-        >
-          <Megaphone className="h-4 w-4 text-purple-400" />
-          <span>Marketing & Campagne</span>
-        </button>
+        </aside>
       </div>
 
-      {/* TAB: ATTIVITÀ, CHIAMATE & APPUNTAMENTI */}
+      {/* Altre sezioni, aperte solo quando servono */}
+      <section id="altre-sezioni" aria-label="Altre sezioni" className="scroll-mt-4 space-y-4">
+        <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-800 pb-1 text-sm whitespace-nowrap">
+          <span className="shrink-0 pr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Altro</span>
+          {SECTION_TABS.filter((t) => !(limited && (t.key === 'quotes' || t.key === 'marketing'))).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(activeTab === t.key ? null : t.key)}
+              aria-expanded={activeTab === t.key}
+              className={`shrink-0 rounded-t-lg px-3 py-2 font-medium transition-colors ${
+                activeTab === t.key ? 'bg-slate-900 text-white border-t-2 border-blue-500' : 'text-slate-400 hover:text-white hover:bg-slate-900/40'
+              }`}
+            >
+              {t.label}
+              {t.key === 'audit' && parsedPainPoints.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-rose-900 px-1.5 text-[10px] font-bold text-rose-200">{parsedPainPoints.length}</span>
+              )}
+              {t.key === 'quotes' && quotesList.length > 0 && (
+                <span className="ml-1.5 rounded-full bg-indigo-900 px-1.5 text-[10px] font-bold text-indigo-200">{quotesList.length}</span>
+              )}
+            </button>
+          ))}
+          {activeTab && (
+            <button type="button" onClick={() => setActiveTab(null)} className="ml-auto shrink-0 text-xs text-slate-400 underline hover:text-white">
+              Chiudi
+            </button>
+          )}
+        </div>
+        {!activeTab && (
+          <p className="text-xs text-slate-500">Chiamate e appuntamenti in dettaglio, analisi AI, recensioni, decisori, preventivi e campagne.</p>
+        )}
+
       {activeTab === 'activities' && (
         <LeadActivitiesTab
           leadId={id}
@@ -1102,11 +1096,8 @@ export default function LeadDetailPage({
         />
       )}
 
-      {/* TAB 1: PANORAMICA & OUTREACH */}
-      {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left 2 Cols: AI Enrichment Breakdown */}
-          <div className="lg:col-span-2 space-y-6">
+      {activeTab === 'enrichment' && (
+        <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-blue-400" />
@@ -1115,7 +1106,7 @@ export default function LeadDetailPage({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('audit')}
+                  onClick={() => openSection('audit')}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 hover:bg-emerald-900/60 text-xs font-medium transition-colors"
                 >
                   <Zap className="h-3 w-3" />
@@ -1133,36 +1124,11 @@ export default function LeadDetailPage({
 
             <EnrichmentView data={enrichment} />
 
-            {/* Notes & Activity Card */}
-            <Card className="bg-slate-900/80 border-slate-800 p-5 space-y-3">
-              <CardTitle className="text-sm flex items-center gap-2">
-                <FileText className="h-4 w-4 text-slate-400" />
-                Note Interne & Storico Contatti
-              </CardTitle>
-              <textarea
-                rows={4}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none"
-                placeholder="Aggiungi appunti su chiamate, preventivi o richieste del cliente..."
-                value={notesText}
-                onChange={(e) => setNotesText(e.target.value)}
-              />
-              <div className="flex justify-end">
-                <Button size="sm" variant="secondary" onClick={handleSaveNotes}>
-                  Salva Note
-                </Button>
-              </div>
-            </Card>
-          </div>
+        </div>
+      )}
 
-          {/* Right Col: AI Outreach Generator */}
-          <div className="space-y-6">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-emerald-400" />
-                Generatore Outreach AI
-              </h3>
-            </div>
-
+      {activeTab === 'outreach' && (
+        <div className="max-w-2xl">
             <Card className="bg-slate-900/90 border-slate-800 p-5 space-y-4">
               {/* Selected Decision Maker Badge */}
               {selectedDecisionMaker ? (
@@ -1190,7 +1156,7 @@ export default function LeadDetailPage({
                   <span>Nessun decisore selezionato.</span>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('decision-makers')}
+                    onClick={() => openSection('decision-makers')}
                     className="text-indigo-400 hover:text-indigo-300 underline font-medium"
                   >
                     Scegli Decisore &rarr;
@@ -1261,23 +1227,6 @@ export default function LeadDetailPage({
               </Button>
             </Card>
 
-            {/* Inbound Demo Requests Link */}
-            {demoRequests.length > 0 && (
-              <Card className="bg-purple-950/30 border-purple-800/40 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-purple-400 text-xs font-bold uppercase tracking-wider">
-                  <Calendar className="h-4 w-4" />
-                  <span>Richiesta Demo Inbound</span>
-                </div>
-                <p className="text-xs text-slate-300">
-                  Questo contatto ha richiesto una demo tramite il sito web.
-                </p>
-                <div className="text-[11px] text-slate-400 space-y-1">
-                  <p>Data: <span className="text-slate-200 font-medium">{demoRequests[0].preferredDate || 'Prima possibile'}</span></p>
-                  <p>Team: <span className="text-slate-200 font-medium">{demoRequests[0].companySize || 'N/D'}</span></p>
-                </div>
-              </Card>
-            )}
-          </div>
         </div>
       )}
 
@@ -1511,7 +1460,7 @@ export default function LeadDetailPage({
           companyName={lead.companyName}
           onSelectForOutreach={(dm) => {
             setSelectedDecisionMaker(dm);
-            setActiveTab('overview');
+            setActiveTab('outreach');
           }}
         />
       )}
@@ -1668,6 +1617,8 @@ export default function LeadDetailPage({
           targetName={lead.companyName}
         />
       )}
+
+      </section>
 
       {/* MODAL: CREATE QUOTE */}
       {isCreatingQuoteModalOpen && (

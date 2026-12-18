@@ -1121,9 +1121,10 @@ export default function ProjectDetailPage({
                         {upcoming.map((t: any) => {
                           const st = dueState(t, today);
                           return (
-                            <li key={t.id} className="flex items-center gap-3 py-2">
+                            <li key={t.id} className="flex items-start gap-2.5 py-2">
                               <span
-                                className={`shrink-0 w-24 text-center px-2 py-0.5 rounded-md text-xs font-semibold ${
+                                title={st === 'late' ? 'In ritardo' : undefined}
+                                className={`mt-0.5 shrink-0 w-[3.75rem] whitespace-nowrap text-center px-1.5 py-0.5 rounded-md text-xs font-semibold tabular-nums ${
                                   st === 'late'
                                     ? 'bg-rose-600 text-white'
                                     : st === 'today'
@@ -1132,12 +1133,12 @@ export default function ProjectDetailPage({
                                 }`}
                               >
                                 {formatDueLabel(t.plannedEndDate, today)}
-                                {st === 'late' && ' · ritardo'}
+                                {st === 'late' && <span className="sr-only"> in ritardo</span>}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditTask(t)}
-                                className="flex-1 min-w-0 text-left text-sm text-white hover:underline truncate"
+                                className="flex-1 min-w-0 text-left text-sm leading-snug text-white hover:underline break-words"
                               >
                                 {t.title}
                               </button>
@@ -1145,6 +1146,11 @@ export default function ProjectDetailPage({
                           );
                         })}
                       </ul>
+                      {upcoming.some((t: any) => dueState(t, today) === 'late') && (
+                        <p className="text-xs text-slate-400">
+                          <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-rose-600 align-middle" /> in ritardo
+                        </p>
+                      )}
                       {undatedNote && <p className="text-xs text-slate-300">{undatedNote}</p>}
                     </>
                   )}

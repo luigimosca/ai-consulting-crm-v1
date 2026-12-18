@@ -24,12 +24,14 @@ import { cn } from '@/lib/utils';
 interface Props {
   lead: PipelineLead & Record<string, any>;
   onLeadChange: (lead: any) => void;
+  /** Colonna stretta della scheda: tutto in verticale, senza i pulsanti di contatto (stanno a sinistra). */
+  stacked?: boolean;
 }
 
 const fieldCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none';
 
-export function LeadDealPanel({ lead, onLeadChange }: Props) {
+export function LeadDealPanel({ lead, onLeadChange, stacked = false }: Props) {
   const limited = useLimitedAccess();
   const today = romeToday();
   const [users, setUsers] = useState<Array<{ id: string; name: string }>>([]);
@@ -129,11 +131,11 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
 
       {/* Fasi */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between text-xs text-slate-400">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 text-xs text-slate-400">
           <span>Fase della trattativa</span>
           {since !== null && <span>Ultimo movimento: {since === 0 ? 'oggi' : `${since} giorni fa`}</span>}
         </div>
-        <ol className="grid grid-cols-3 gap-1 sm:grid-cols-6">
+        <ol className={cn('grid grid-cols-3 gap-1', !stacked && 'sm:grid-cols-6')}>
           {PIPELINE_STAGES.map((s, i) => {
             const idx = PIPELINE_STAGES.findIndex((x) => x.key === current);
             const done = isOpenStage(lead.status) && i < idx;
@@ -168,7 +170,7 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.3fr_1fr]">
+      <div className={cn('grid grid-cols-1 gap-4', !stacked && 'lg:grid-cols-[1.3fr_1fr]')}>
         {/* Prossimo passo + azioni */}
         <div className="space-y-3">
           {isOpenStage(lead.status) && (
@@ -178,11 +180,12 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {phone && (
+            {phone && !stacked && (
               <CallLink phone={phone} leadId={lead.id} name={lead.companyName} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">
                 <Phone className="h-4 w-4 text-emerald-400" /> Chiama
               </CallLink>
             )}
+            {!stacked && (
             <button
               type="button"
               onClick={() => logIncomingCall({ leadId: lead.id, name: lead.companyName, phone: phone || '' })}
@@ -190,7 +193,8 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
             >
               <PhoneIncoming className="h-4 w-4 text-emerald-400" /> Chiamata ricevuta
             </button>
-            {waPhone && (
+            )}
+            {waPhone && !stacked && (
               <a
                 href={`https://wa.me/${waPhone}`}
                 target="_blank"
@@ -200,7 +204,7 @@ export function LeadDealPanel({ lead, onLeadChange }: Props) {
                 <MessageCircle className="h-4 w-4 text-green-400" /> WhatsApp
               </a>
             )}
-            {lead.email && (
+            {lead.email && !stacked && (
               <a href={`mailto:${lead.email}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-100 hover:bg-slate-800">
                 <Mail className="h-4 w-4 text-blue-400" /> Email
               </a>
