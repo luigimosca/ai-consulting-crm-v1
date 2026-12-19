@@ -511,7 +511,7 @@ function CallSummaryDialog({
           </div>
         </fieldset>
 
-        <ProjectRelates leadId={call.leadId} companyId={call.companyId} value={projectId} onChange={setProjectId} />
+        <ProjectRelates leadId={call.leadId} companyId={call.companyId} name={call.name} value={projectId} onChange={setProjectId} />
 
         <div className="space-y-1.5">
           <label htmlFor="call-notes" className="block text-sm font-medium text-slate-200">
