@@ -141,6 +141,30 @@ export function findContactByPhone(user: UserSessionPayload, rawNumber: string):
 // Eventi dal telefono
 // ---------------------------------------------------------------------------
 
+/**
+ * Ultima chiamata finita che il server non ha saputo collegare a una scheda (numero arrivato
+ * vuoto o diverso). La pagina che si apre a fine chiamata ha il numero giusto: con questa
+ * recupera verso e durata. Tenuta in memoria per pochi minuti (globalThis: condivisa fra le API).
+ */
+export type UnmatchedCall = { direction: 'inbound' | 'outbound'; startedAt: string; endedAt: string; durationSeconds: number; numberDigits: string };
+const UNMATCHED_TTL_MS = 15 * 60 * 1000;
+const unmatchedStore: Map<string, UnmatchedCall> = ((globalThis as any).__crmUnmatchedCalls ??= new Map());
+
+export function lastUnmatchedCall(userId: string): UnmatchedCall | null {
+  const c = unmatchedStore.get(userId);
+  if (!c) return null;
+  if (Date.now() - new Date(c.endedAt).getTime() > UNMATCHED_TTL_MS) {
+    unmatchedStore.delete(userId);
+    return null;
+  }
+  return c;
+}
+
+/** Usata dalla finestra dell'esito: non va riproposta. */
+export function clearUnmatchedCall(userId: string): void {
+  unmatchedStore.delete(userId);
+}
+
 export type PhoneEventResult =
   | 'started'
   | 'logged'
@@ -241,7 +265,11 @@ export async function handlePhoneEvent(
   const durationSeconds = Math.max(0, Math.min(opts.durationSeconds ?? measured, 6 * 60 * 60));
 
   const match = number ? findContactByPhone(user, number) : null;
-  if (!match) return { result: 'ignored_unknown_number' };
+  if (!match) {
+    unmatchedStore.set(user.userId, { direction, startedAt, endedAt: nowIso, durationSeconds, numberDigits: number });
+    return { result: 'ignored_unknown_number' };
+  }
+  unmatchedStore.delete(user.userId);
 
   const recent = recentPhoneCalls(user.userId, TWIN_WINDOW_MS);
   const sameTarget = (c: (typeof recent)[number]) =>

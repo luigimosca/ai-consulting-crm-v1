@@ -61,7 +61,10 @@ async function handle(request: Request) {
 
   try {
     const { result } = await handlePhoneEvent(user, event, number, { durationSeconds });
-    recordPhoneSignal(user.userId, `${label} → ${RESULT_TEXT[result]}`);
+    // Le ultime cifre del numero ricevuto aiutano a capire se il telefono lo manda bene
+    const digits = number.replace(/\D/g, '');
+    const hint = digits.length >= 6 ? ` (numero …${digits.slice(-3)})` : ' (senza numero)';
+    recordPhoneSignal(user.userId, `${label} → ${RESULT_TEXT[result]}${hint}`);
     return NextResponse.json({ ok: true, result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[phone-calls] errore registrazione chiamata', error instanceof Error ? error.message : error);

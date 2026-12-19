@@ -373,6 +373,16 @@ export function CallsToComplete({
   routerRef.current = router;
   /** A fine chiamata apre la scheda del contatto e sopra la finestra dell'esito. */
   const openOnCard = useCallback((call: CallToOpen) => {
+    // Ricostruita dal numero: se il telefono ha mandato inizio e fine, si sa chi ha chiamato e quanto è durata
+    const u = unmatchedRef.current;
+    if (call.directionKnown === false && u) {
+      const sameNumber = !u.numberDigits || !call.phone || digitsOnly(call.phone).endsWith(digitsOnly(u.numberDigits)) || digitsOnly(u.numberDigits).endsWith(digitsOnly(call.phone));
+      if (sameNumber) {
+        call = { ...call, direction: u.direction, directionKnown: true, durationSeconds: u.durationSeconds, calledAt: u.startedAt };
+        unmatchedRef.current = null;
+        fetch('/api/integrations/phone-sync?unmatched=1', { method: 'DELETE' }).catch(() => {});
+      }
+    }
     const href = cardHref(call);
     if (href) routerRef.current.push(href);
     completePhoneCall({ ...call });
@@ -385,11 +395,14 @@ export function CallsToComplete({
   const cbRef = useRef({ isKnownNumber, onUnknownNumber, onKnownNumberNoCall });
   cbRef.current = { isKnownNumber, onUnknownNumber, onKnownNumberNoCall };
 
+  // Chiamata finita che il server non ha collegato (numero arrivato male): verso e durata
+  const unmatchedRef = useRef<{ direction: 'inbound' | 'outbound'; startedAt: string; durationSeconds: number; numberDigits: string } | null>(null);
   const fetchItems = useCallback(async (): Promise<ToComplete[] | null> => {
     try {
       const res = await fetch('/api/integrations/phone-sync', { cache: 'no-store' });
       if (!res.ok) return null;
       const data = await res.json();
+      unmatchedRef.current = data.lastUnmatched || null;
       return Array.isArray(data.toComplete) ? data.toComplete : [];
     } catch {
       return null; // elenco facoltativo: se non arriva non si mostra
