@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { BookUser, CheckCircle2, ChevronDown, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, Search, Sparkles, UserPlus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CallLink, CALL_LOGGED_EVENT, completePhoneCall, logIncomingCall } from '@/components/crm/CallTracker';
-import { CallsToComplete, PhoneSyncButton } from '@/components/crm/PhoneSync';
+import { CallsToComplete, PhoneSyncButton, type CallToOpen } from '@/components/crm/PhoneSync';
 import { QuickAddContact, type CreatedContact } from '@/components/crm/QuickAddContact';
 import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
 import { useLimitedAccess } from '@/components/crm/AccessContext';
@@ -217,21 +217,20 @@ export default function RubricaPage() {
     return contactsRef.current.some((c) => c.phone && phoneDigits(c.phone) === d);
   }, []);
   // Il numero è in rubrica ma il telefono non ha mandato la chiamata in tempo: chiede lo stesso com'è andata
-  const onKnownNumberNoCall = useCallback((raw: string, endedAt: string): boolean => {
+  const onKnownNumberNoCall = useCallback((raw: string, endedAt: string): CallToOpen | null => {
     const d = phoneDigits(raw);
     const c = contactsRef.current.find((x) => x.phone && phoneDigits(x.phone) === d);
-    if (!c || (!c.leadId && !c.companyId)) return false;
-    completePhoneCall({
-      leadId: c.leadId || undefined,
-      companyId: c.leadId ? undefined : c.companyId || undefined,
+    if (!c || (!c.leadId && !c.companyId)) return null;
+    return {
+      leadId: c.leadId || null,
+      companyId: c.leadId ? null : c.companyId || null,
       name: c.name,
       phone: displayPhone(raw),
       direction: 'inbound',
       directionKnown: false,
       calledAt: endedAt,
       durationSeconds: 0,
-    });
-    return true;
+    };
   }, []);
   const onUnknownNumber = useCallback(
     (raw: string, endedAt: string) => {

@@ -7,6 +7,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2, PhoneIncoming, PhoneOutgoing, RefreshCw, Smartphone } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { Dialog } from '@/components/ui/Dialog';
 import { CALL_LOGGED_EVENT, completePhoneCall } from '@/components/crm/CallTracker';
 
@@ -327,6 +328,16 @@ function digitsOnly(v: string): string {
   return d;
 }
 
+/** Chiamata da completare (dal telefono o ricostruita dal numero). */
+export type CallToOpen = Omit<ToComplete, 'id'>;
+
+/** Pagina della scheda a cui appartiene la chiamata. */
+function cardHref(call: { leadId: string | null; companyId: string | null }): string | null {
+  if (call.leadId) return `/crm/leads/${call.leadId}`;
+  if (call.companyId) return `/crm/companies/${call.companyId}`;
+  return null;
+}
+
 function latestJustEnded(items: ToComplete[], number = ''): ToComplete | null {
   const now = Date.now();
   // Se il telefono ha detto il numero, conta solo la chiamata con quel numero
@@ -354,9 +365,18 @@ export function CallsToComplete({
   isKnownNumber?: (phone: string) => boolean | null;
   /** La chiamata appena finita era con un numero che non è nel CRM. */
   onUnknownNumber?: (phone: string, endedAt: string) => void;
-  /** Il numero è nel CRM ma la chiamata non è arrivata dal telefono: apre lo stesso l'esito. */
-  onKnownNumberNoCall?: (phone: string, endedAt: string) => boolean;
+  /** Il numero è nel CRM ma la chiamata non è arrivata dal telefono: dati per chiedere lo stesso l'esito. */
+  onKnownNumberNoCall?: (phone: string, endedAt: string) => CallToOpen | null;
 } = {}) {
+  const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
+  /** A fine chiamata apre la scheda del contatto e sopra la finestra dell'esito. */
+  const openOnCard = useCallback((call: CallToOpen) => {
+    const href = cardHref(call);
+    if (href) routerRef.current.push(href);
+    completePhoneCall({ ...call });
+  }, []);
   const [items, setItems] = useState<ToComplete[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   // Letto una volta sola: in sviluppo React esegue l'effetto due volte
@@ -407,7 +427,7 @@ export function CallsToComplete({
           if (cancelled) return;
           if (list) setItems(list);
           const num = numberRef.current;
-          const { isKnownNumber: known, onUnknownNumber: onUnknown } = cbRef.current;
+          const { isKnownNumber: known, onUnknownNumber: onUnknown, onKnownNumberNoCall: onKnown } = cbRef.current;
           // Un numero che non è nel CRM non arriverà mai: inutile aspettare
           if (num && onUnknown && known?.(num) === false) {
             autoOpenRef.current = false;
@@ -417,8 +437,18 @@ export function CallsToComplete({
           const last = list ? latestJustEnded(list, num) : null;
           if (last) {
             autoOpenRef.current = false;
-            completePhoneCall({ ...last });
+            openOnCard(last);
             return;
+          }
+          // Numero in rubrica: dopo qualche secondo si apre lo stesso la scheda (il server può
+          // aver perso la chiamata mentre si riaccendeva), senza far aspettare 20 secondi
+          if (num && onKnown && known?.(num) === true && i >= 4) {
+            const call = onKnown(num, endedAt);
+            if (call) {
+              autoOpenRef.current = false;
+              openOnCard(call);
+              return;
+            }
           }
           await new Promise((r) => setTimeout(r, 1500));
         }
@@ -427,7 +457,8 @@ export function CallsToComplete({
         const num = numberRef.current;
         const { isKnownNumber: known, onUnknownNumber: onUnknown, onKnownNumberNoCall: onKnown } = cbRef.current;
         if (num && onUnknown && known?.(num) === false) onUnknown(num, endedAt);
-        else if (num && onKnown && onKnown(num, endedAt)) return;
+        const call = num && onKnown ? onKnown(num, endedAt) : null;
+        if (call) openOnCard(call);
         else setNotice(num ? "Nessuna chiamata da completare: ha già l'esito." : "Nessuna chiamata da completare: il numero non è nel CRM oppure la chiamata ha già l'esito.");
       })();
     } else {
@@ -443,7 +474,7 @@ export function CallsToComplete({
       window.removeEventListener(CALL_LOGGED_EVENT, onLogged);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load, fetchItems]);
+  }, [load, fetchItems, openOnCard]);
 
   useEffect(() => {
     if (!notice) return;
