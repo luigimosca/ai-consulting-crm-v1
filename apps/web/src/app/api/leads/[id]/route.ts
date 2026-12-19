@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { removeTagsOf } from '@/lib/contact-tags';
 import { requireApiUser } from '@/lib/auth';
 import { logActivity } from '@/lib/activity-logger';
 import { getAccessScope, limitLead, LIMITED_LEAD_READONLY_FIELDS } from '@/lib/access-scope';
@@ -253,9 +254,19 @@ export async function DELETE(
     // Il contatto in Google resta: si dimentica solo il collegamento
     db.delete(googleContactLinks).where(and(eq(googleContactLinks.entityType, 'lead'), eq(googleContactLinks.entityId, id))).run();
     db.delete(entityCollaborators).where(and(eq(entityCollaborators.entityType, 'lead'), eq(entityCollaborators.entityId, id))).run();
-    db.delete(leads).where(eq(leads.id, id)).run();
+    // Etichette e scheda insieme: se la cancellazione non riesce, le etichette restano
+    db.transaction(() => {
+      removeTagsOf({ type: 'lead', id });
+      db.delete(leads).where(eq(leads.id, id)).run();
+    });
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch (error: any) {
+    if (error?.code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+      return NextResponse.json(
+        { error: 'Non posso cancellare questo contatto: è ancora collegato ad altri dati (per esempio una campagna o delle chiamate).' },
+        { status: 409 }
+      );
+    }
     console.error('Error deleting lead:', error);
     return NextResponse.json({ error: 'Errore nella cancellazione del lead' }, { status: 500 });
   }

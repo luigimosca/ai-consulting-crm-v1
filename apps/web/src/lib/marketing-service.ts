@@ -1357,3 +1357,144 @@ export async function getCompanyCampaignHistory(companyId: string) {
 
   return records;
 }
+
+// ---------------------------------------------------------------------------
+// Campagna dai contatti scelti nella Rubrica (etichette, filtri, viste salvate)
+// ---------------------------------------------------------------------------
+
+export interface CampaignFromContactsInput {
+  name: string;
+  channel: 'email' | 'whatsapp' | 'phone_outreach';
+  objective?: CreateCampaignInput['objective'];
+  contentSubject?: string;
+  contentBody?: string;
+  notes?: string;
+  contacts: Array<{ leadId?: string | null; companyId?: string | null }>;
+}
+
+export interface CampaignFromContactsResult {
+  campaign: MarketingCampaign;
+  total: number;
+  ready: number;
+  waitingConsent: number;
+  excludedNoConsent: number;
+  excludedMissingContact: number;
+}
+
+/**
+ * Crea una campagna in bozza con esattamente i contatti indicati, senza segmento.
+ * Non invia niente: i messaggi si aprono uno per uno dalla pagina della campagna.
+ */
+export async function createCampaignFromContacts(
+  input: CampaignFromContactsInput,
+  user: UserSessionPayload
+): Promise<CampaignFromContactsResult> {
+  const seen = new Set<string>();
+  const leadIds: string[] = [];
+  const companyIds: string[] = [];
+  for (const c of input.contacts.slice(0, 2000)) {
+    if (c.leadId && !seen.has(`l:${c.leadId}`)) {
+      seen.add(`l:${c.leadId}`);
+      leadIds.push(c.leadId);
+    } else if (!c.leadId && c.companyId && !seen.has(`c:${c.companyId}`)) {
+      seen.add(`c:${c.companyId}`);
+      companyIds.push(c.companyId);
+    }
+  }
+  if (!leadIds.length && !companyIds.length) throw new Error('INVALID_INPUT: Nessun contatto scelto');
+
+  const leadRows = leadIds.length ? db.select().from(leads).where(inArray(leads.id, leadIds)).all() : [];
+  const companyRows = companyIds.length ? db.select().from(companies).where(inArray(companies.id, companyIds)).all() : [];
+
+  const campaign = await createCampaign(
+    {
+      name: input.name,
+      objective: input.objective || 'other',
+      channel: input.channel,
+      contentSubject: input.contentSubject,
+      contentBody: input.contentBody,
+      notes: input.notes,
+    },
+    user
+  );
+
+  const optedOut = (json: string | null) => {
+    try {
+      const v = json ? JSON.parse(json) : [];
+      return Array.isArray(v) && v.includes(input.channel);
+    } catch {
+      return false;
+    }
+  };
+
+  const people = [
+    ...leadRows.map((l) => ({
+      leadId: l.id,
+      companyId: null as string | null,
+      name: l.contactName?.trim() || l.companyName,
+      company: l.companyName,
+      sector: l.sector as string,
+      city: l.city || '',
+      score: l.score || 0,
+      phone: l.phone,
+      email: l.email,
+      consent: l.marketingConsentStatus,
+      optedOut: optedOut(l.optedOutChannelsJson),
+    })),
+    ...companyRows.map((c) => ({
+      leadId: null as string | null,
+      companyId: c.id,
+      name: c.name,
+      company: c.name,
+      sector: c.sector,
+      city: c.city || '',
+      score: 0,
+      phone: c.phone,
+      email: c.email,
+      consent: c.marketingConsentStatus,
+      optedOut: optedOut(c.optedOutChannelsJson),
+    })),
+  ];
+
+  const now = new Date().toISOString();
+  const result = { ready: 0, waitingConsent: 0, excludedNoConsent: 0, excludedMissingContact: 0 };
+  db.transaction((tx) => {
+    for (const p of people) {
+      let status: typeof campaignRecipients.$inferInsert.status = 'pending';
+      let exclusionReason: string | null = null;
+      if (p.consent === 'revoked' || p.optedOut) {
+        status = 'excluded_no_consent';
+        exclusionReason = p.consent === 'revoked' ? 'Non vuole ricevere messaggi' : `Ha escluso il canale ${input.channel}`;
+        result.excludedNoConsent++;
+      } else if (input.channel === 'email' ? !(p.email && p.email.includes('@')) : !p.phone) {
+        status = 'excluded_missing_contact';
+        exclusionReason = input.channel === 'email' ? 'Email assente' : 'Telefono assente';
+        result.excludedMissingContact++;
+      } else if (p.consent === 'pending' && input.channel !== 'phone_outreach') {
+        result.waitingConsent++;
+      } else {
+        result.ready++;
+      }
+      tx.insert(campaignRecipients)
+        .values({
+          id: `recip_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+          campaignId: campaign.id,
+          leadId: p.leadId,
+          companyId: p.companyId,
+          recipientEmail: p.email || null,
+          recipientPhone: p.phone || null,
+          contactPersonName: p.name,
+          status,
+          exclusionReason,
+          customVariablesSnapshotJson: JSON.stringify({ companyName: p.company, sector: p.sector, city: p.city, score: p.score }),
+          lastContactedAt: null,
+          outcomeNotes: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+  });
+
+  return { campaign, total: people.length, ...result };
+}

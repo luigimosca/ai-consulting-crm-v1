@@ -1726,6 +1726,48 @@ export const contactNotes = sqliteTable(
 );
 export type ContactNote = typeof contactNotes.$inferSelect;
 
+/** Etichette libere da dare ai contatti (es. "Gommisti", "INSS"), condivise da tutto il team. */
+export const contactTags = sqliteTable('contact_tags', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  color: text('color').notNull().default('blue'),
+  createdBy: text('created_by').references(() => users.id),
+  createdAt: text('created_at').notNull(),
+});
+export type ContactTag = typeof contactTags.$inferSelect;
+
+/** Quale etichetta ha quale scheda. Niente indice unico: l'unione dei doppioni sposta le righe senza controlli. */
+export const contactTagLinks = sqliteTable(
+  'contact_tag_links',
+  {
+    id: text('id').primaryKey(),
+    tagId: text('tag_id').notNull().references(() => contactTags.id),
+    leadId: text('lead_id').references(() => leads.id),
+    companyId: text('company_id').references(() => companies.id),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => ({
+    tagIdx: index('contact_tag_links_tag_idx').on(t.tagId),
+    leadIdx: index('contact_tag_links_lead_idx').on(t.leadId),
+    companyIdx: index('contact_tag_links_company_idx').on(t.companyId),
+  })
+);
+
+/** Viste salvate di un utente (filtri della Rubrica con un nome). */
+export const savedViews = sqliteTable(
+  'saved_views',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id),
+    page: text('page').notNull(),
+    name: text('name').notNull(),
+    stateJson: text('state_json').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (t) => ({ userPageIdx: index('saved_views_user_page_idx').on(t.userId, t.page) })
+);
+export type SavedView = typeof savedViews.$inferSelect;
+
 export const crmReminders = sqliteTable(
   'crm_reminders',
   {

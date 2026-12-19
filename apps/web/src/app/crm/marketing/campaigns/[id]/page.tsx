@@ -9,6 +9,8 @@ import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Dialog } from '@/components/ui/Dialog';
+import { CallLink } from '@/components/crm/CallTracker';
+
 import {
   Megaphone,
   ArrowLeft,
@@ -32,6 +34,30 @@ import {
   TrendingUp,
   Check,
 } from 'lucide-react';
+
+/** Numero per wa.me: solo cifre, con il prefisso italiano se manca. */
+function waNumber(phone: string): string {
+  const d = phone.replace(/[^\d+]/g, '');
+  if (d.startsWith('+')) return d.slice(1);
+  if (d.startsWith('00')) return d.slice(2);
+  if (d.startsWith('39') && d.length >= 11) return d;
+  return `39${d}`;
+}
+
+/** Testo del messaggio con i dati del destinatario al posto di {{contactName}}, {{companyName}}, {{city}}, {{sector}}. */
+function personalize(text: string | null | undefined, r: any): string {
+  let snap: any = {};
+  try {
+    snap = r?.customVariablesSnapshotJson ? JSON.parse(r.customVariablesSnapshotJson) : {};
+  } catch {}
+  const values: Record<string, string> = {
+    contactName: r?.contactPersonName || '',
+    companyName: snap.companyName || r?.contactPersonName || '',
+    city: snap.city || '',
+    sector: snap.sector || '',
+  };
+  return (text || '').replace(/\{\{(contactName|companyName|city|sector)\}\}/g, (_m, k) => values[k] || '');
+}
 
 export default function CampaignStudioDetailPage({
   params,
@@ -726,6 +752,38 @@ export default function CampaignStudioDetailPage({
                       {r.outcomeNotes || <span className="text-slate-600 italic">Nessuna nota</span>}
                     </td>
                     <td className="py-3 px-3 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      {r.isCurrentlyContactable !== false && !String(r.status).startsWith('excluded') && (
+                        campaign.channel === 'whatsapp' && r.recipientPhone ? (
+                          <a
+                            href={`https://wa.me/${waNumber(r.recipientPhone)}?text=${encodeURIComponent(personalize(campaign.contentBody, r))}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Apre WhatsApp con il messaggio già scritto: lo invii tu"
+                            className="inline-flex items-center gap-1 rounded-md border border-green-700/60 px-2.5 py-1 text-[11px] text-green-200 hover:bg-green-900/30"
+                          >
+                            <MessageSquare className="h-3 w-3" /> Apri WhatsApp
+                          </a>
+                        ) : campaign.channel === 'email' && r.recipientEmail ? (
+                          <a
+                            href={`mailto:${r.recipientEmail}?subject=${encodeURIComponent(personalize(campaign.contentSubject, r))}&body=${encodeURIComponent(personalize(campaign.contentBody, r))}`}
+                            title="Apre la tua email con il messaggio già scritto: lo invii tu"
+                            className="inline-flex items-center gap-1 rounded-md border border-blue-700/60 px-2.5 py-1 text-[11px] text-blue-200 hover:bg-blue-900/30"
+                          >
+                            <Mail className="h-3 w-3" /> Apri email
+                          </a>
+                        ) : campaign.channel === 'phone_outreach' && r.recipientPhone ? (
+                          <CallLink
+                            phone={r.recipientPhone}
+                            leadId={r.leadId}
+                            companyId={r.companyId}
+                            name={r.contactPersonName || 'Contatto'}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-700/60 px-2.5 py-1 text-[11px] text-emerald-200 hover:bg-emerald-900/30"
+                          >
+                            <Phone className="h-3 w-3" /> Chiama
+                          </CallLink>
+                        ) : null
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -738,6 +796,7 @@ export default function CampaignStudioDetailPage({
                       >
                         Aggiorna Esito
                       </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}

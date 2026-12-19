@@ -4,6 +4,7 @@ import { db, leads, companies, decisionMakers, quotes, orders, projects, googleC
 import { eq } from 'drizzle-orm';
 import { normalizePhone } from '@/lib/google-contacts';
 import { getAccessScope } from '@/lib/access-scope';
+import { tagIdsByContact } from '@/lib/contact-tags';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,8 @@ export interface RubricaContact {
   /** Referente trovato dall'arricchimento AI (non il referente principale) */
   fromEnrichment: boolean;
   inGoogle: boolean;
+  /** Etichette della scheda (vuoto per i referenti trovati dall'AI) */
+  tagIds: string[];
 }
 
 const normEmail = (v: string | null | undefined) => (v || '').trim().toLowerCase();
@@ -83,6 +86,7 @@ export async function GET() {
       leadId: l.id,
       companyId: null,
       fromEnrichment: false,
+      tagIds: [],
       inGoogle: linked.has(`lead:${l.id}`),
     });
     remember(l.phone, l.email);
@@ -110,6 +114,7 @@ export async function GET() {
         leadId: lead.id,
         companyId: null,
         fromEnrichment: true,
+        tagIds: [],
         inGoogle: false,
       });
       remember(dm.phone, dm.email);
@@ -146,6 +151,7 @@ export async function GET() {
       leadId: null,
       companyId: c.id,
       fromEnrichment: false,
+      tagIds: [],
       inGoogle: linked.has(`company:${c.id}`),
     });
     remember(c.phone, c.email);
@@ -157,6 +163,12 @@ export async function GET() {
     const visible = contacts.filter((c) => (c.leadId ? scope.leadIds.has(c.leadId) : !!c.companyId && scope.companyIds.has(c.companyId)));
     contacts.length = 0;
     contacts.push(...visible);
+  }
+
+  // Etichette: solo sulle schede vere, non sui referenti trovati dall'AI
+  const tagMap = tagIdsByContact();
+  for (const c of contacts) {
+    c.tagIds = c.fromEnrichment ? [] : tagMap.get(c.leadId ? `lead:${c.leadId}` : `company:${c.companyId}`) || [];
   }
 
   contacts.sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));

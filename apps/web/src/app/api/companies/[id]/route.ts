@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { removeTagsOf } from '@/lib/contact-tags';
 import { db, companies, projects, orders, quotes, leads, users, entityCollaborators } from '@ai-crm/db';
 import { and, eq, desc } from 'drizzle-orm';
 import { getAccessScope } from '@/lib/access-scope';
@@ -189,7 +190,10 @@ export async function DELETE(
     }
 
     db.delete(entityCollaborators).where(and(eq(entityCollaborators.entityType, 'company'), eq(entityCollaborators.entityId, id))).run();
-    db.delete(companies).where(eq(companies.id, id)).run();
+    db.transaction(() => {
+      removeTagsOf({ type: 'company', id });
+      db.delete(companies).where(eq(companies.id, id)).run();
+    });
 
     await logActivity({
       entityType: 'company',

@@ -1374,6 +1374,33 @@ export function initDatabase() {
     )`,
     'CREATE INDEX IF NOT EXISTS contact_notes_lead_idx ON contact_notes(lead_id)',
     'CREATE INDEX IF NOT EXISTS contact_notes_company_idx ON contact_notes(company_id)',
+    // Etichette dei contatti e viste salvate della Rubrica
+    `CREATE TABLE IF NOT EXISTS contact_tags (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT 'blue',
+      created_by TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS contact_tag_links (
+      id TEXT PRIMARY KEY,
+      tag_id TEXT NOT NULL REFERENCES contact_tags(id),
+      lead_id TEXT REFERENCES leads(id),
+      company_id TEXT REFERENCES companies(id),
+      created_at TEXT NOT NULL
+    )`,
+    'CREATE INDEX IF NOT EXISTS contact_tag_links_tag_idx ON contact_tag_links(tag_id)',
+    'CREATE INDEX IF NOT EXISTS contact_tag_links_lead_idx ON contact_tag_links(lead_id)',
+    'CREATE INDEX IF NOT EXISTS contact_tag_links_company_idx ON contact_tag_links(company_id)',
+    `CREATE TABLE IF NOT EXISTS saved_views (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      page TEXT NOT NULL,
+      name TEXT NOT NULL,
+      state_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    'CREATE INDEX IF NOT EXISTS saved_views_user_page_idx ON saved_views(user_id, page)',
   ];
   for (const m of migrations) {
     try {

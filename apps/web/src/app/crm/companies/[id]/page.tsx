@@ -42,6 +42,7 @@ import { PhoneCall } from 'lucide-react';
 import { CallLink } from '@/components/crm/CallTracker';
 import { ContactTimeline } from '@/components/crm/ContactTimeline';
 import { ContactQuickActions } from '@/components/crm/ContactQuickActions';
+import { ContactTags } from '@/components/crm/ContactTags';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
 
@@ -436,6 +437,7 @@ export default function CompanyDetailPage({
           <Card className="bg-slate-950 border-slate-800 p-4 space-y-4 h-fit">
             <h2 className="text-base font-semibold text-white">Contatti</h2>
             <ContactQuickActions companyId={company.id} name={company.name} phone={company.phone} email={company.email} />
+            <ContactTags type="company" id={company.id} limited={limited} />
             <div className="space-y-3.5 text-xs">
               {company.website && (
                 <div className="flex items-start gap-2.5">

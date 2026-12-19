@@ -2,13 +2,15 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { BookUser, CheckCircle2, ChevronDown, ChevronRight, Loader2, Mail, MessageCircle, Phone, PhoneIncoming, PhoneMissed, Search, Sparkles, UserPlus, X } from 'lucide-react';
+import { Bookmark, BookUser, CheckCircle2, ChevronDown, ChevronRight, Loader2, Mail, Megaphone, MessageCircle, Phone, PhoneIncoming, PhoneMissed, Search, Settings2, Sparkles, Tag, UserPlus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CallLink, CALL_LOGGED_EVENT, completePhoneCall, logIncomingCall } from '@/components/crm/CallTracker';
 import { CallsToComplete, PhoneSyncButton, type CallToOpen } from '@/components/crm/PhoneSync';
 import { QuickAddContact, type CreatedContact } from '@/components/crm/QuickAddContact';
 import { GoogleContactsPanel } from '@/components/crm/GoogleContactsPanel';
 import { useLimitedAccess } from '@/components/crm/AccessContext';
+import { tagClass, TagManagerDialog, type TagInfo } from '@/components/crm/ContactTags';
+import { CampaignFromContactsDialog } from '@/components/crm/CampaignFromContactsDialog';
 
 type Kind = 'prospect' | 'partner' | 'cliente' | 'professionista';
 type Filter = 'tutti' | Kind | 'senza_telefono' | 'doppioni';
@@ -28,6 +30,13 @@ interface Contact {
   companyId: string | null;
   fromEnrichment: boolean;
   inGoogle: boolean;
+  tagIds?: string[];
+}
+
+interface SavedView {
+  id: string;
+  name: string;
+  state: { query?: string; filter?: Filter; tagId?: string | null };
 }
 
 const KIND_LABEL: Record<Kind, string> = { prospect: 'Prospect', partner: 'Partner', cliente: 'Cliente', professionista: 'Professionista' };
@@ -36,6 +45,13 @@ const KIND_CLASS: Record<Kind, string> = {
   partner: 'bg-violet-500/15 text-violet-200 border-violet-500/30',
   cliente: 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30',
   professionista: 'bg-amber-500/15 text-amber-200 border-amber-500/30',
+};
+const CHIP_LABEL: Record<string, string> = {
+  prospect: 'Prospect',
+  partner: 'Partner',
+  cliente: 'Clienti',
+  professionista: 'Professionisti',
+  senza_telefono: 'Senza telefono',
 };
 const STATUS_LABEL: Record<string, string> = {
   nuovo: 'nuovo',
@@ -164,6 +180,22 @@ export default function RubricaPage() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const loadedRef = useRef(false);
+  const [tags, setTags] = useState<TagInfo[]>([]);
+  const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [views, setViews] = useState<SavedView[]>([]);
+  const [savingView, setSavingView] = useState<string | null>(null); // nome in scrittura
+  const [viewError, setViewError] = useState<string | null>(null);
+  const [manageTags, setManageTags] = useState(false);
+  const [campaignOpen, setCampaignOpen] = useState(false);
+
+  const loadTags = useCallback(async () => {
+    const data = await fetch(`/api/tags?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { tags: [] })).catch(() => ({ tags: [] }));
+    setTags(data.tags || []);
+  }, []);
+  const loadViews = useCallback(async () => {
+    const data = await fetch(`/api/saved-views?page=contacts&t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { views: [] })).catch(() => ({ views: [] }));
+    setViews(data.views || []);
+  }, []);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -183,6 +215,8 @@ export default function RubricaPage() {
 
   useEffect(() => {
     load();
+    loadTags();
+    loadViews();
     const onLogged = (e: Event) => {
       load(true);
       const d = (e as CustomEvent).detail || {};
@@ -309,7 +343,7 @@ export default function RubricaPage() {
     }
   };
 
-  const searched = useMemo(() => {
+  const textSearched = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return contacts;
     const digits = phoneDigits(q);
@@ -319,6 +353,22 @@ export default function RubricaPage() {
         (digits.length >= 3 && c.phone && phoneDigits(c.phone).includes(digits))
     );
   }, [contacts, query]);
+
+  // Etichetta scelta: vale per tutte le categorie qui sotto
+  const searched = useMemo(
+    () => (tagFilter ? textSearched.filter((c) => c.tagIds?.includes(tagFilter)) : textSearched),
+    [textSearched, tagFilter]
+  );
+  const tagCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of textSearched) for (const t of c.tagIds || []) m.set(t, (m.get(t) || 0) + 1);
+    return m;
+  }, [textSearched]);
+  const tagById = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+  // L'etichetta scelta non esiste più (cancellata): si toglie il filtro
+  useEffect(() => {
+    if (tagFilter && tags.length && !tagById.has(tagFilter)) setTagFilter(null);
+  }, [tagFilter, tags, tagById]);
 
   const duplicates = useMemo(() => findDuplicates(contacts), [contacts]);
 
@@ -352,6 +402,57 @@ export default function RubricaPage() {
     return LETTERS.filter((l) => map.has(l)).map((l) => ({ letter: l, items: map.get(l)! }));
   }, [visible]);
 
+  // Per la campagna: le schede vere visibili (non i referenti trovati dall'AI), senza doppioni
+  const campaignContacts = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<{ leadId: string | null; companyId: string | null }> = [];
+    for (const c of visible) {
+      if (c.fromEnrichment) continue;
+      const key = c.leadId ? `l:${c.leadId}` : `c:${c.companyId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ leadId: c.leadId, companyId: c.companyId });
+    }
+    return out;
+  }, [visible]);
+
+  const narrowed = !!(tagFilter || filter !== 'tutti' || query.trim());
+  const currentState = { query: query.trim(), filter, tagId: tagFilter };
+  const activeView = views.find(
+    (v) => (v.state.query || '') === currentState.query && (v.state.filter || 'tutti') === filter && (v.state.tagId || null) === tagFilter
+  );
+  const applyView = (v: SavedView) => {
+    setQuery(v.state.query || '');
+    setFilter(v.state.filter && v.state.filter !== 'doppioni' ? v.state.filter : 'tutti');
+    setTagFilter(v.state.tagId || null);
+  };
+  const saveView = async () => {
+    const name = (savingView || '').trim();
+    if (!name) return;
+    setViewError(null);
+    const res = await fetch('/api/saved-views', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page: 'contacts', name, state: currentState }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setViewError(data.error || 'Non sono riuscito a salvare la vista');
+    setSavingView(null);
+    loadViews();
+  };
+  const deleteView = async (v: SavedView) => {
+    await fetch(`/api/saved-views/${v.id}`, { method: 'DELETE' });
+    loadViews();
+  };
+  const suggestedViewName = () => {
+    const parts = [
+      tagFilter ? tagById.get(tagFilter)?.name : null,
+      filter !== 'tutti' && filter !== 'doppioni' ? CHIP_LABEL[filter] : null,
+      query.trim() ? `“${query.trim()}”` : null,
+    ].filter(Boolean);
+    return parts.join(' · ').slice(0, 40);
+  };
+
   const presentLetters = new Set(groups.map((g) => g.letter));
   const jumpTo = (letter: string) => sectionRefs.current[letter]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -359,6 +460,7 @@ export default function RubricaPage() {
     setPicking(true);
     setQuery('');
     setFilter('tutti');
+    setTagFilter(null);
     window.setTimeout(() => searchRef.current?.focus(), 50);
   };
   const stopPicking = () => {
@@ -598,7 +700,121 @@ export default function RubricaPage() {
             </button>
           ))}
         </div>
+        {!picking && tags.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Filtra per etichetta">
+            <Tag aria-hidden className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+            {tags.map((t) => {
+              const on = tagFilter === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setTagFilter(on ? null : t.id)}
+                  className={cn(
+                    'shrink-0 rounded-full border px-2.5 py-1 text-xs',
+                    on ? cn(tagClass(t.color), 'ring-1 ring-white/60') : 'border-slate-700 text-slate-300 hover:bg-slate-800'
+                  )}
+                >
+                  {t.name} <span className="tabular-nums opacity-70">({tagCounts.get(t.id) || 0})</span>
+                </button>
+              );
+            })}
+            {!limited && (
+              <button
+                type="button"
+                onClick={() => setManageTags(true)}
+                aria-label="Gestisci etichette"
+                title="Gestisci etichette"
+                className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
+
+      {!picking && (views.length > 0 || narrowed) && filter !== 'doppioni' && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {views.map((v) => {
+              const on = activeView?.id === v.id;
+              return (
+                <span
+                  key={v.id}
+                  className={cn(
+                    'inline-flex items-center rounded-full border text-xs',
+                    on ? 'border-blue-500 bg-blue-500/20 text-white' : 'border-slate-700 text-slate-300'
+                  )}
+                >
+                  <button type="button" onClick={() => applyView(v)} className="inline-flex items-center gap-1 py-1 pl-2.5 pr-1.5 hover:text-white">
+                    <Bookmark className="h-3 w-3" /> {v.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteView(v)}
+                    aria-label={`Cancella la vista ${v.name}`}
+                    className="rounded-full p-1 pr-1.5 text-slate-500 hover:text-rose-300"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+            {narrowed && !activeView && savingView === null && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewError(null);
+                  setSavingView(suggestedViewName());
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-600 px-2.5 py-1 text-xs text-slate-300 hover:border-slate-400 hover:text-white"
+              >
+                <Bookmark className="h-3 w-3" /> Salva questa vista
+              </button>
+            )}
+            {narrowed && !limited && campaignContacts.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCampaignOpen(true)}
+                className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-blue-500/60 px-3 py-1 text-xs font-medium text-blue-100 hover:bg-blue-500/15"
+              >
+                <Megaphone className="h-3.5 w-3.5" /> Crea campagna con questi {campaignContacts.length}
+              </button>
+            )}
+          </div>
+          {savingView !== null && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                autoFocus
+                value={savingView}
+                onChange={(e) => setSavingView(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') saveView();
+                  if (e.key === 'Escape') setSavingView(null);
+                }}
+                maxLength={40}
+                placeholder="Nome della vista, es. Gommisti da richiamare"
+                aria-label="Nome della vista"
+                className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-blue-500 focus:outline-none sm:max-w-xs"
+              />
+              <button
+                type="button"
+                onClick={saveView}
+                disabled={!savingView.trim()}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+              >
+                Salva
+              </button>
+              <button type="button" onClick={() => setSavingView(null)} className="rounded-lg px-2 py-1.5 text-sm text-slate-300 hover:text-white">
+                Annulla
+              </button>
+              {viewError && <span className="w-full text-xs text-rose-300">{viewError}</span>}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-700 bg-rose-950/60 px-4 py-3 text-sm text-rose-100">
@@ -665,7 +881,7 @@ export default function RubricaPage() {
                 <h2 className="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{g.letter}</h2>
                 <ul className="divide-y divide-slate-800 overflow-hidden rounded-xl border border-slate-800 bg-slate-900">
                   {g.items.map((c) => (
-                    <ContactRow key={c.id} c={c} onPick={picking ? () => pick(c) : undefined} />
+                    <ContactRow key={c.id} c={c} tagById={tagById} onPick={picking ? () => pick(c) : undefined} />
                   ))}
                 </ul>
               </section>
@@ -700,6 +916,20 @@ export default function RubricaPage() {
         initialPhone={quickAdd?.phone || ''}
         fromCall={!!quickAdd?.endedAt}
         onCreated={onCreated}
+      />
+      <TagManagerDialog
+        isOpen={manageTags}
+        onClose={() => setManageTags(false)}
+        onChanged={() => {
+          loadTags();
+          load(true);
+        }}
+      />
+      <CampaignFromContactsDialog
+        isOpen={campaignOpen}
+        onClose={() => setCampaignOpen(false)}
+        contacts={campaignContacts}
+        suggestedName={suggestedViewName() || 'Nuova campagna'}
       />
       {!limited && (
         <GoogleContactsPanel
@@ -837,7 +1067,7 @@ function DuplicateGroup({ group, onMerged }: { group: { reason: string; items: C
   );
 }
 
-function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
+function ContactRow({ c, onPick, tagById }: { c: Contact; onPick?: () => void; tagById?: Map<string, TagInfo> }) {
   // Senza azienda il nome della persona fa anche da azienda: non ripeterlo sotto
   const sub = [c.role, c.company && c.company !== c.name ? c.company : null].filter(Boolean).join(' · ');
   const btn =
@@ -870,6 +1100,14 @@ function ContactRow({ c, onPick }: { c: Contact; onPick?: () => void }) {
               <span className="text-slate-400">{STATUS_LABEL[c.status]}</span>
             )}
             {c.city && <span className="truncate text-slate-500">{c.city}</span>}
+            {(c.tagIds || []).map((id) => {
+              const t = tagById?.get(id);
+              return t ? (
+                <span key={id} className={cn('rounded-full border px-1.5', tagClass(t.color))}>
+                  {t.name}
+                </span>
+              ) : null;
+            })}
           </span>
         </span>
     </>

@@ -19,6 +19,7 @@ import { formatSector, formatStatus, getStatusBadgeVariant } from '@/lib/utils';
 import { LeadDealPanel } from '@/components/crm/LeadDealPanel';
 import { ContactTimeline } from '@/components/crm/ContactTimeline';
 import { ContactQuickActions } from '@/components/crm/ContactQuickActions';
+import { ContactTags } from '@/components/crm/ContactTags';
 import { LeadPartnerSection } from '@/components/crm/LeadPartnerSection';
 import { EntityDocumentsPanel } from '@/components/crm/EntityDocumentsPanel';
 import { EntityAccessSection } from '@/components/crm/EntityAccessSection';
@@ -806,6 +807,7 @@ export default function LeadDetailPage({
         </div>
 
             <ContactQuickActions leadId={lead.id} name={lead.companyName} phone={lead.phone} email={lead.email} />
+            <ContactTags type="lead" id={lead.id} limited={limited} />
         {/* Inline Website & Contacts Editor Drawer */}
         {isEditingWebsite && (
           <div className="p-5 rounded-xl bg-slate-950 border border-blue-900/40 space-y-4 pt-4">
