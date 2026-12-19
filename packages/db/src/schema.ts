@@ -1446,6 +1446,7 @@ export const crmCalls = sqliteTable(
         'voicemail',
         'wrong_number',
         'callback_requested',
+        'talked',
         'pending',
       ],
     }).notNull(),

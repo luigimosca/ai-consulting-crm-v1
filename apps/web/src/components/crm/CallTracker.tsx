@@ -44,9 +44,10 @@ export type PendingCall = {
 };
 
 /** Esiti che hanno senso per una chiamata ricevuta (si è sempre risposto). */
-const INBOUND_OUTCOMES = ['answered_interested', 'callback_requested', 'answered_not_interested', 'wrong_number'];
+const INBOUND_OUTCOMES = ['talked', 'answered_interested', 'callback_requested', 'answered_not_interested', 'wrong_number'];
 
 export const CALL_OUTCOMES: Array<{ value: string; label: string; tone: string }> = [
+  { value: 'talked', label: 'Ci siamo sentiti', tone: 'blue' },
   { value: 'answered_interested', label: 'Interessato', tone: 'emerald' },
   { value: 'callback_requested', label: 'Da richiamare', tone: 'blue' },
   { value: 'answered_not_interested', label: 'Non interessato', tone: 'rose' },
@@ -70,6 +71,7 @@ const SUGGESTED_STEP: Record<string, { action: string; days: number | null }> = 
   voicemail: { action: 'Richiamare', days: 2 },
   answered_not_interested: { action: '', days: null },
   wrong_number: { action: '', days: null },
+  talked: { action: '', days: null },
 };
 
 function readPending(): PendingCall | null {

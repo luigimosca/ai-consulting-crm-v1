@@ -41,6 +41,8 @@ export type CallOutcome =
   | 'voicemail'
   | 'wrong_number'
   | 'callback_requested'
+  /** Ci siamo sentiti: aggiornamento, familiare, collaboratore (nessun giudizio di vendita) */
+  | 'talked'
   /** Arrivata dal telefono: l'esito va ancora indicato */
   | 'pending';
 

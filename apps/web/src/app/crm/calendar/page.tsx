@@ -2220,6 +2220,7 @@ export default function CalendarPage() {
                     <option value="busy">Occupato</option>
                     <option value="voicemail">Segreteria Telefonica</option>
                     <option value="wrong_number">Numero Errato</option>
+                    <option value="talked">Ci siamo sentiti</option>
                   </select>
                 </div>
               </div>

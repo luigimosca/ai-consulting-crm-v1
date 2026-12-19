@@ -67,6 +67,7 @@ const OUTCOMES: Record<string, { label: string; tone: TimelineItem['tone'] }> = 
   voicemail: { label: 'Segreteria', tone: 'warn' },
   wrong_number: { label: 'Numero sbagliato', tone: 'bad' },
   callback_requested: { label: 'Da richiamare', tone: 'warn' },
+  talked: { label: 'Ci siamo sentiti', tone: 'neutral' },
   pending: { label: 'Esito da indicare', tone: 'neutral' },
 };
 
